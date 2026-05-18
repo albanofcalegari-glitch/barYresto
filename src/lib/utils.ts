@@ -27,5 +27,25 @@ export function formatMoney(cents: number, currencyCode = "ARS"): string {
   }).format(cents / 100);
 }
 
+export function formatDualMoney(
+  cents: number,
+  primary: string,
+  secondary: string | null | undefined,
+  exchangeRate: number,
+): { primary: string; secondary?: string } {
+  const p = formatMoney(cents, primary);
+  if (!secondary || secondary === primary || !exchangeRate) return { primary: p };
+  const convertedCents = Math.round(cents * exchangeRate);
+  return { primary: p, secondary: formatMoney(convertedCents, secondary) };
+}
+
+export function getCurrencySymbol(code: string): string {
+  const map: Record<string, string> = {
+    ARS: "$", PEN: "S/", USD: "US$", CLP: "$",
+    COP: "$", MXN: "$", BRL: "R$", UYU: "$",
+  };
+  return map[code] ?? "$";
+}
+
 /** @deprecated Use formatMoney(cents, currency) */
 export const formatMoneyArs = (cents: number) => formatMoney(cents, "ARS");

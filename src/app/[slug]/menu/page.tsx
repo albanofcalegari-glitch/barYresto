@@ -1,6 +1,6 @@
 import { prisma } from "@/db/client";
 import { getPublicRestaurantBySlug } from "@/lib/tenant";
-import { formatMoney, SUPPORTED_CURRENCIES } from "@/lib/utils";
+import { formatMoney, formatDualMoney, SUPPORTED_CURRENCIES } from "@/lib/utils";
 
 export async function generateMetadata({
   params,
@@ -52,7 +52,11 @@ export default async function PublicMenuPage({
         <h1 className="font-serif text-4xl md:text-5xl mt-4 mb-3">Carta</h1>
         <div className="w-12 h-px bg-gold/40 mx-auto mb-4" />
         <p className="text-sm text-zinc-500 font-light">
-          Precios en {SUPPORTED_CURRENCIES.find((c) => c.code === restaurant.currency)?.label ?? restaurant.currency}. Valores sujetos a cambio.
+          Precios en {SUPPORTED_CURRENCIES.find((c) => c.code === restaurant.currency)?.label ?? restaurant.currency}.
+          {restaurant.secondaryCurrency && (
+            <> Referencia en {SUPPORTED_CURRENCIES.find((c) => c.code === restaurant.secondaryCurrency)?.label ?? restaurant.secondaryCurrency}.</>
+          )}
+          {" "}Valores sujetos a cambio.
         </p>
       </div>
 
@@ -100,8 +104,15 @@ export default async function PublicMenuPage({
                           <span className="ml-2 text-gold text-sm">★</span>
                         )}
                       </h3>
-                      <div className="text-gold font-medium whitespace-nowrap">
-                        {formatMoney(it.priceCents, restaurant.currency)}
+                      <div className="text-right whitespace-nowrap">
+                        <div className="text-gold font-medium">
+                          {formatMoney(it.priceCents, restaurant.currency)}
+                        </div>
+                        {restaurant.secondaryCurrency && restaurant.secondaryCurrency !== restaurant.currency && (
+                          <div className="text-xs text-zinc-500 font-light">
+                            ≈ {formatDualMoney(it.priceCents, restaurant.currency, restaurant.secondaryCurrency, restaurant.exchangeRate).secondary}
+                          </div>
+                        )}
                       </div>
                     </div>
                     {it.description && (

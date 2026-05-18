@@ -17,7 +17,7 @@ export default async function ConfigPage() {
         Datos del restaurante y URL publica.
       </p>
 
-      <SafeForm action={safeUpdateRestaurantInfo} className="card space-y-4" successMessage="Guardado">
+      <SafeForm action={safeUpdateRestaurantInfo} className="card space-y-4" successMessage="Guardado" resetOnSuccess={false}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="label">Nombre *</label>
@@ -78,12 +78,39 @@ export default async function ConfigPage() {
             />
           </div>
           <div>
-            <label className="label">Moneda</label>
+            <label className="label">Moneda principal</label>
             <select name="currency" defaultValue={restaurant.currency} className="input">
               {SUPPORTED_CURRENCIES.map((c) => (
                 <option key={c.code} value={c.code}>{c.label}</option>
               ))}
             </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="label">Moneda secundaria (turismo)</label>
+            <select name="secondaryCurrency" defaultValue={restaurant.secondaryCurrency ?? ""} className="input">
+              <option value="">Ninguna</option>
+              {SUPPORTED_CURRENCIES.map((c) => (
+                <option key={c.code} value={c.code}>{c.label}</option>
+              ))}
+            </select>
+            <p className="text-xs text-th-text-muted mt-1">Se muestra como referencia en la carta pública</p>
+          </div>
+          <div>
+            <label className="label">Tipo de cambio</label>
+            <input
+              name="exchangeRate"
+              type="number"
+              step="0.01"
+              min="0.01"
+              defaultValue={restaurant.exchangeRate}
+              className="input"
+            />
+            <p className="text-xs text-th-text-muted mt-1">
+              1 unidad de moneda principal = X de secundaria
+            </p>
           </div>
         </div>
 

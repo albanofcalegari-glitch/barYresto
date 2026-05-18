@@ -5,10 +5,11 @@ import { requirePermission } from "@/lib/rbac";
 import { requireCurrentRestaurant } from "@/lib/tenant";
 import { updateItem, deleteItem } from "@/modules/menu/actions";
 import { ImageUpload } from "@/components/image-upload";
+import { getCurrencySymbol } from "@/lib/utils";
 
 export const metadata = { title: "Editar plato" };
 
-function centsToArsInput(cents: number): string {
+function centsToInput(cents: number): string {
   return (cents / 100).toFixed(2).replace(".", ",").replace(/,00$/, "");
 }
 
@@ -86,11 +87,11 @@ export default async function EditItemPage({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="label">Precio (ARS) *</label>
+            <label className="label">Precio ({getCurrencySymbol(restaurant.currency)}) *</label>
             <input
               name="priceArs"
               required
-              defaultValue={centsToArsInput(item.priceCents)}
+              defaultValue={centsToInput(item.priceCents)}
               className="input"
               inputMode="decimal"
             />

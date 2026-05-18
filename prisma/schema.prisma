@@ -28,6 +28,8 @@ model Restaurant {
   name          String
   timezone      String           @default("America/Argentina/Buenos_Aires")
   currency      String           @default("ARS")
+  secondaryCurrency String?
+  exchangeRate  Float            @default(1)
   phone         String?
   whatsappPhone String?
   address       String?

@@ -5,6 +5,7 @@ import { requirePermission } from "@/lib/rbac";
 import { requireCurrentRestaurant } from "@/lib/tenant";
 import { createItem } from "@/modules/menu/actions";
 import { ImageUpload } from "@/components/image-upload";
+import { getCurrencySymbol } from "@/lib/utils";
 
 export const metadata = { title: "Nuevo plato" };
 
@@ -88,7 +89,7 @@ export default async function NewItemPage({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="label">Precio (ARS) *</label>
+            <label className="label">Precio ({getCurrencySymbol(restaurant.currency)}) *</label>
             <input
               name="priceArs"
               required

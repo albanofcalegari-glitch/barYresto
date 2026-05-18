@@ -28,6 +28,8 @@ const restaurantSchema = z.object({
   whatsappPhone: z.string().max(40).optional().nullable(),
   address: z.string().max(200).optional().nullable(),
   currency: z.enum(validCurrencyCodes),
+  secondaryCurrency: z.enum(validCurrencyCodes).or(z.literal("")).optional().nullable(),
+  exchangeRate: z.coerce.number().min(0.01).max(999999).default(1),
 });
 
 function nullable(val: FormDataEntryValue | null): string | null {
@@ -81,7 +83,15 @@ export async function updateRestaurantInfo(formData: FormData) {
     whatsappPhone: nullable(formData.get("whatsappPhone")),
     address: nullable(formData.get("address")),
     currency: String(formData.get("currency") ?? "ARS"),
+    secondaryCurrency: formData.get("secondaryCurrency") ? String(formData.get("secondaryCurrency")) : null,
+    exchangeRate: formData.get("exchangeRate") ?? 1,
   });
+
+  const data: Record<string, unknown> = { ...parsed };
+  if (!parsed.secondaryCurrency) {
+    data.secondaryCurrency = null;
+    data.exchangeRate = 1;
+  }
 
   if (parsed.slug !== restaurant.slug) {
     const taken = await prisma.restaurant.findUnique({ where: { slug: parsed.slug } });
@@ -90,7 +100,7 @@ export async function updateRestaurantInfo(formData: FormData) {
 
   await prisma.restaurant.update({
     where: { id: restaurant.id },
-    data: parsed,
+    data,
   });
 
   await prisma.auditLog.create({
