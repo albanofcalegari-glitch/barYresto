@@ -1,6 +1,6 @@
 import { prisma } from "@/db/client";
 import { getPublicRestaurantBySlug } from "@/lib/tenant";
-import { formatMoneyArs } from "@/lib/utils";
+import { formatMoney, SUPPORTED_CURRENCIES } from "@/lib/utils";
 
 export async function generateMetadata({
   params,
@@ -52,7 +52,7 @@ export default async function PublicMenuPage({
         <h1 className="font-serif text-4xl md:text-5xl mt-4 mb-3">Carta</h1>
         <div className="w-12 h-px bg-gold/40 mx-auto mb-4" />
         <p className="text-sm text-zinc-500 font-light">
-          Precios en pesos argentinos. Valores sujetos a cambio.
+          Precios en {SUPPORTED_CURRENCIES.find((c) => c.code === restaurant.currency)?.label ?? restaurant.currency}. Valores sujetos a cambio.
         </p>
       </div>
 
@@ -101,7 +101,7 @@ export default async function PublicMenuPage({
                         )}
                       </h3>
                       <div className="text-gold font-medium whitespace-nowrap">
-                        {formatMoneyArs(it.priceCents)}
+                        {formatMoney(it.priceCents, restaurant.currency)}
                       </div>
                     </div>
                     {it.description && (

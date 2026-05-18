@@ -2,6 +2,7 @@ import { requirePermission } from "@/lib/rbac";
 import { requireCurrentRestaurant } from "@/lib/tenant";
 import { safeUpdateRestaurantInfo } from "@/modules/cms/safe-actions";
 import { SafeForm } from "@/components/safe-form";
+import { SUPPORTED_CURRENCIES } from "@/lib/utils";
 
 export const metadata = { title: "Configuración" };
 
@@ -66,14 +67,24 @@ export default async function ConfigPage() {
           </div>
         </div>
 
-        <div>
-          <label className="label">Dirección</label>
-          <input
-            name="address"
-            defaultValue={restaurant.address ?? ""}
-            placeholder="Av. Corrientes 1234, CABA"
-            className="input"
-          />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="label">Dirección</label>
+            <input
+              name="address"
+              defaultValue={restaurant.address ?? ""}
+              placeholder="Av. Corrientes 1234, CABA"
+              className="input"
+            />
+          </div>
+          <div>
+            <label className="label">Moneda</label>
+            <select name="currency" defaultValue={restaurant.currency} className="input">
+              {SUPPORTED_CURRENCIES.map((c) => (
+                <option key={c.code} value={c.code}>{c.label}</option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <div className="flex justify-end pt-4 border-t">
@@ -86,8 +97,6 @@ export default async function ConfigPage() {
         <dl className="grid grid-cols-[140px_1fr] gap-y-1 text-th-text-muted">
           <dt>Zona horaria</dt>
           <dd>{restaurant.timezone}</dd>
-          <dt>Moneda</dt>
-          <dd>{restaurant.currency}</dd>
           <dt>Estado</dt>
           <dd>{restaurant.status}</dd>
         </dl>

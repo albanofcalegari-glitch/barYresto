@@ -4,6 +4,9 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/db/client";
+import { SUPPORTED_CURRENCIES } from "@/lib/utils";
+
+const validCurrencyCodes = SUPPORTED_CURRENCIES.map((c) => c.code) as [string, ...string[]];
 
 const registerSchema = z.object({
   restaurantName: z.string().min(2).max(80),
@@ -19,6 +22,7 @@ const registerSchema = z.object({
   email: z.string().email("Email invalido"),
   password: z.string().min(6, "Minimo 6 caracteres").max(100),
   phone: z.string().max(30).optional(),
+  currency: z.enum(validCurrencyCodes).default("ARS"),
 });
 
 export async function registerRestaurant(formData: FormData) {
@@ -29,6 +33,7 @@ export async function registerRestaurant(formData: FormData) {
     email: String(formData.get("email") ?? ""),
     password: String(formData.get("password") ?? ""),
     phone: formData.get("phone") ? String(formData.get("phone")) : undefined,
+    currency: String(formData.get("currency") ?? "ARS"),
   });
 
   const existingSlug = await prisma.restaurant.findUnique({
@@ -49,6 +54,7 @@ export async function registerRestaurant(formData: FormData) {
         slug: parsed.slug,
         name: parsed.restaurantName,
         phone: parsed.phone || null,
+        currency: parsed.currency,
         status: "TRIAL",
       },
     });

@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/db/client";
 import { requirePermission } from "@/lib/rbac";
 import { requireCurrentRestaurant } from "@/lib/tenant";
-import { formatMoneyArs } from "@/lib/utils";
+import { formatMoney } from "@/lib/utils";
 import { registerPayment } from "@/modules/orders/actions";
 
 export const metadata = { title: "Cobrar orden" };
@@ -57,13 +57,13 @@ export default async function CobrarPage({
           {order.items.map((oi) => (
             <div key={oi.id} className="py-1 flex justify-between">
               <span>{oi.quantity}x {oi.nameSnapshot}</span>
-              <span>{formatMoneyArs(oi.priceCentsSnapshot * oi.quantity)}</span>
+              <span>{formatMoney(oi.priceCentsSnapshot * oi.quantity, restaurant.currency)}</span>
             </div>
           ))}
         </div>
         <div className="flex justify-between font-bold text-lg border-t border-th-border mt-3 pt-3">
           <span>Subtotal</span>
-          <span>{formatMoneyArs(order.subtotalCents)}</span>
+          <span>{formatMoney(order.subtotalCents, restaurant.currency)}</span>
         </div>
       </div>
 
@@ -81,7 +81,7 @@ export default async function CobrarPage({
         </div>
 
         <div>
-          <label className="label">Monto (ARS) *</label>
+          <label className="label">Monto ({restaurant.currency}) *</label>
           <input
             name="amount"
             required
@@ -92,7 +92,7 @@ export default async function CobrarPage({
         </div>
 
         <div>
-          <label className="label">Propina (ARS)</label>
+          <label className="label">Propina ({restaurant.currency})</label>
           <input
             name="tip"
             defaultValue="0"

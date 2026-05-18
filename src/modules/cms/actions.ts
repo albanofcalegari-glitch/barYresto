@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/db/client";
 import { assertPermission } from "@/lib/rbac";
 import { requireCurrentRestaurant } from "@/lib/tenant";
+import { SUPPORTED_CURRENCIES } from "@/lib/utils";
 
 const siteSchema = z.object({
   heroTitle: z.string().max(80).optional().nullable(),
@@ -18,12 +19,15 @@ const siteSchema = z.object({
 
 const slugRegex = /^[a-z0-9][a-z0-9-]*[a-z0-9]$/;
 
+const validCurrencyCodes = SUPPORTED_CURRENCIES.map((c) => c.code) as [string, ...string[]];
+
 const restaurantSchema = z.object({
   name: z.string().min(2).max(80),
   slug: z.string().min(2).max(40).regex(slugRegex, "Solo minusculas, numeros y guiones"),
   phone: z.string().max(40).optional().nullable(),
   whatsappPhone: z.string().max(40).optional().nullable(),
   address: z.string().max(200).optional().nullable(),
+  currency: z.enum(validCurrencyCodes),
 });
 
 function nullable(val: FormDataEntryValue | null): string | null {
@@ -76,6 +80,7 @@ export async function updateRestaurantInfo(formData: FormData) {
     phone: nullable(formData.get("phone")),
     whatsappPhone: nullable(formData.get("whatsappPhone")),
     address: nullable(formData.get("address")),
+    currency: String(formData.get("currency") ?? "ARS"),
   });
 
   if (parsed.slug !== restaurant.slug) {

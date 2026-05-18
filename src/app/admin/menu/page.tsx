@@ -2,7 +2,7 @@ import Link from "next/link";
 import { prisma } from "@/db/client";
 import { requirePermission } from "@/lib/rbac";
 import { requireCurrentRestaurant } from "@/lib/tenant";
-import { formatMoneyArs } from "@/lib/utils";
+import { formatMoney } from "@/lib/utils";
 import { SafeForm } from "@/components/safe-form";
 import {
   safeCreateCategory,
@@ -123,7 +123,7 @@ export default async function MenuPage() {
                             </div>
                           )}
                         </td>
-                        <td className="py-2 whitespace-nowrap">{formatMoneyArs(it.priceCents)}</td>
+                        <td className="py-2 whitespace-nowrap">{formatMoney(it.priceCents, restaurant.currency)}</td>
                         <td className="py-2">
                           <SafeForm action={safeToggleItemAvailability}>
                             <input type="hidden" name="id" value={it.id} />

@@ -16,6 +16,11 @@ export function ImageUpload({ name, defaultValue, label, hint }: ImageUploadProp
   const inputRef = useRef<HTMLInputElement>(null);
 
   async function handleFile(file: File) {
+    if (file.size > 5 * 1024 * 1024) {
+      setError("La imagen no puede superar 5 MB.");
+      return;
+    }
+
     setError(null);
     setUploading(true);
 
@@ -24,7 +29,19 @@ export function ImageUpload({ name, defaultValue, label, hint }: ImageUploadProp
 
     try {
       const res = await fetch("/api/upload", { method: "POST", body });
-      const data = await res.json();
+
+      if (res.status === 413) {
+        setError("La imagen es demasiado grande para el servidor.");
+        return;
+      }
+
+      let data: Record<string, string>;
+      try {
+        data = await res.json();
+      } catch {
+        setError(`Error del servidor (${res.status})`);
+        return;
+      }
 
       if (!res.ok) {
         setError(data.error ?? "Error al subir imagen");
@@ -33,7 +50,7 @@ export function ImageUpload({ name, defaultValue, label, hint }: ImageUploadProp
 
       setUrl(data.url);
     } catch {
-      setError("Error de conexión");
+      setError("Error de conexión. Verificá tu internet o probá con una imagen más chica.");
     } finally {
       setUploading(false);
     }

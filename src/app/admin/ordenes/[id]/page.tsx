@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/db/client";
 import { requirePermission } from "@/lib/rbac";
 import { requireCurrentRestaurant } from "@/lib/tenant";
-import { formatMoneyArs } from "@/lib/utils";
+import { formatMoney } from "@/lib/utils";
 import { SafeForm } from "@/components/safe-form";
 import {
   safeAddItemToOrder,
@@ -87,7 +87,7 @@ export default async function OrderDetailPage({
                       <div className="text-xs text-th-text-muted">{oi.notes}</div>
                     )}
                     <div className="text-xs text-th-text-muted">
-                      {formatMoneyArs(oi.priceCentsSnapshot * oi.quantity)}
+                      {formatMoney(oi.priceCentsSnapshot * oi.quantity, restaurant.currency)}
                     </div>
                   </div>
                   {canEdit && (
@@ -104,7 +104,7 @@ export default async function OrderDetailPage({
           )}
           <div className="flex justify-between font-semibold border-t border-th-border mt-3 pt-3">
             <span>Total</span>
-            <span>{formatMoneyArs(order.totalCents)}</span>
+            <span>{formatMoney(order.totalCents, restaurant.currency)}</span>
           </div>
 
           {/* Order actions */}
@@ -163,7 +163,7 @@ export default async function OrderDetailPage({
                             {it.name}
                           </div>
                           <div className="text-xs text-th-text-muted whitespace-nowrap">
-                            {formatMoneyArs(it.priceCents)}
+                            {formatMoney(it.priceCents, restaurant.currency)}
                           </div>
                           <button className="text-xs px-2 py-1 rounded bg-brand-500 text-white hover:bg-brand-600">
                             +

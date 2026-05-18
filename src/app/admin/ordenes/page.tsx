@@ -2,7 +2,7 @@ import Link from "next/link";
 import { prisma } from "@/db/client";
 import { requirePermission } from "@/lib/rbac";
 import { requireCurrentRestaurant } from "@/lib/tenant";
-import { formatMoneyArs } from "@/lib/utils";
+import { formatMoney } from "@/lib/utils";
 import { SafeForm } from "@/components/safe-form";
 import {
   safeFireOrder,
@@ -127,7 +127,7 @@ export default async function OrdenesPage({
                           )}
                         </span>
                         <span className="text-th-text-muted">
-                          {formatMoneyArs(it.priceCentsSnapshot * it.quantity)}
+                          {formatMoney(it.priceCentsSnapshot * it.quantity, restaurant.currency)}
                         </span>
                       </div>
                     ))}
@@ -137,7 +137,7 @@ export default async function OrdenesPage({
                 {/* Total */}
                 <div className="flex justify-between font-semibold border-t border-th-border pt-2 mb-3">
                   <span>Total</span>
-                  <span>{formatMoneyArs(o.totalCents)}</span>
+                  <span>{formatMoney(o.totalCents, restaurant.currency)}</span>
                 </div>
 
                 {/* Actions */}

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/db/client";
 import { getPublicRestaurantBySlug } from "@/lib/tenant";
-import { formatMoneyArs } from "@/lib/utils";
+import { formatMoney } from "@/lib/utils";
 
 const WEEKDAYS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 
@@ -151,7 +151,7 @@ export default async function PublicHome({
                       </p>
                     )}
                     <div className="mt-4 text-gold font-medium">
-                      {formatMoneyArs(it.priceCents)}
+                      {formatMoney(it.priceCents, restaurant.currency)}
                     </div>
                   </div>
                 </article>

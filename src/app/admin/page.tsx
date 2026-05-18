@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireSession } from "@/lib/rbac";
 import { prisma } from "@/db/client";
-import { formatMoneyArs } from "@/lib/utils";
+import { formatMoney } from "@/lib/utils";
 import { env } from "@/lib/env";
 import { CopyUrlBanner } from "@/components/copy-url-banner";
 
@@ -108,7 +108,7 @@ export default async function AdminHome({
               alert={pendingReservations > 0}
             />
             <Stat label="Mesas abiertas" value={openOrders} />
-            <Stat label="Ventas del día" value={formatMoneyArs(salesCents)} />
+            <Stat label="Ventas del día" value={formatMoney(salesCents, restaurant?.currency)} />
           </div>
 
           <div className="grid gap-4 md:grid-cols-3">

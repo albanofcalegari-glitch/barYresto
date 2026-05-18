@@ -1,7 +1,7 @@
 import { prisma } from "@/db/client";
 import { requirePermission } from "@/lib/rbac";
 import { requireCurrentRestaurant } from "@/lib/tenant";
-import { formatMoneyArs } from "@/lib/utils";
+import { formatMoney } from "@/lib/utils";
 
 export const metadata = { title: "Reportes" };
 
@@ -110,15 +110,15 @@ export default async function ReportesPage() {
         <div className="grid gap-4 md:grid-cols-3">
           <StatCard
             label="Hoy"
-            value={formatMoneyArs(salesToday._sum.amountCents ?? 0)}
+            value={formatMoney(salesToday._sum.amountCents ?? 0, restaurant.currency)}
           />
           <StatCard
             label="Esta semana"
-            value={formatMoneyArs(salesWeek._sum.amountCents ?? 0)}
+            value={formatMoney(salesWeek._sum.amountCents ?? 0, restaurant.currency)}
           />
           <StatCard
             label="Este mes"
-            value={formatMoneyArs(salesMonth._sum.amountCents ?? 0)}
+            value={formatMoney(salesMonth._sum.amountCents ?? 0, restaurant.currency)}
           />
         </div>
       </section>

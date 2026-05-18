@@ -5,6 +5,7 @@ import { useFormState } from "react-dom";
 import { useState } from "react";
 import { BrandLogo } from "@/components/brand";
 import { safeRegisterRestaurant } from "@/modules/registration/safe-actions";
+import { SUPPORTED_CURRENCIES } from "@/lib/utils";
 
 function slugify(text: string) {
   return text
@@ -104,20 +105,35 @@ export default function RegistroPage() {
               </p>
             </div>
 
-            <div>
-              <label
-                className="block text-xs uppercase tracking-widest text-th-text-muted mb-2"
-                htmlFor="phone"
-              >
-                Telefono (opcional)
-              </label>
-              <input
-                id="phone"
-                name="phone"
-                type="tel"
-                className="input py-3"
-                placeholder="+54 11 1234-5678"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label
+                  className="block text-xs uppercase tracking-widest text-th-text-muted mb-2"
+                  htmlFor="phone"
+                >
+                  Telefono (opcional)
+                </label>
+                <input
+                  id="phone"
+                  name="phone"
+                  type="tel"
+                  className="input py-3"
+                  placeholder="+54 11 1234-5678"
+                />
+              </div>
+              <div>
+                <label
+                  className="block text-xs uppercase tracking-widest text-th-text-muted mb-2"
+                  htmlFor="currency"
+                >
+                  Moneda
+                </label>
+                <select id="currency" name="currency" className="input py-3" defaultValue="ARS">
+                  {SUPPORTED_CURRENCIES.map((c) => (
+                    <option key={c.code} value={c.code}>{c.label}</option>
+                  ))}
+                </select>
+              </div>
             </div>
           </fieldset>
 
