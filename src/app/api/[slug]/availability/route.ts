@@ -64,8 +64,8 @@ export async function GET(
         restaurantId: restaurant.id,
         status: { in: ["PENDING", "CONFIRMED", "ARRIVED"] },
         startsAt: {
-          gte: new Date(`${date}T00:00:00Z`),
-          lt: new Date(`${date}T23:59:59Z`),
+          gte: new Date(new Date(`${date}T00:00:00Z`).getTime() - 86400000),
+          lt: new Date(new Date(`${date}T23:59:59Z`).getTime() + 86400000),
         },
       },
       select: { startsAt: true, durationMin: true, pax: true, status: true },
