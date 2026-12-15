@@ -8,6 +8,16 @@ import { requireCurrentRestaurant } from "@/lib/tenant";
 import type { ReservationSource } from "@prisma/client";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { headers } from "next/headers";
+import {
+  buildDateInTz,
+  isWithinBusinessHours,
+  isDateTimeInPast,
+  getCapacityForSlot,
+  type BusinessHourSlot,
+  type SpecialDayInfo,
+  type ExistingReservation,
+  type TableInfo,
+} from "@/lib/availability";
 
 // =============================================================================
 // SCHEMAS
@@ -16,7 +26,7 @@ import { headers } from "next/headers";
 const publicReservationSchema = z.object({
   contactName: z.string().min(2).max(80),
   contactPhone: z.string().min(6).max(30),
-  contactEmail: z.string().email(),
+  contactEmail: z.string().email().or(z.literal("")),
   pax: z.coerce.number().int().min(1).max(50),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   time: z.string().regex(/^\d{2}:\d{2}$/),
@@ -61,39 +71,95 @@ export async function createPublicReservation(
     notes: formData.get("notes") ? String(formData.get("notes")) : undefined,
   });
 
-  const startsAt = new Date(`${parsed.date}T${parsed.time}:00`);
-  if (startsAt < new Date()) {
-    throw new Error("No podés reservar en el pasado");
+  const tz = restaurant.timezone || "America/Argentina/Buenos_Aires";
+  const startsAt = buildDateInTz(parsed.date, parsed.time, tz);
+
+  if (isDateTimeInPast(parsed.date, parsed.time, tz)) {
+    throw new Error("No se puede reservar en un horario pasado");
   }
 
-  const customer = await prisma.customer.upsert({
-    where: {
-      restaurantId_email: {
+  const [businessHours, specialDays, existingRes, tables] = await Promise.all([
+    prisma.businessHours.findMany({
+      where: { restaurantId: restaurant.id },
+      select: { weekday: true, openTime: true, closeTime: true },
+    }),
+    prisma.specialDay.findMany({
+      where: { restaurantId: restaurant.id },
+      select: { date: true, closed: true, openTime: true, closeTime: true },
+    }),
+    prisma.reservation.findMany({
+      where: {
         restaurantId: restaurant.id,
+        status: { in: ["PENDING", "CONFIRMED", "ARRIVED"] },
+        startsAt: {
+          gte: new Date(`${parsed.date}T00:00:00Z`),
+          lt: new Date(`${parsed.date}T23:59:59Z`),
+        },
+      },
+      select: { startsAt: true, durationMin: true, pax: true, status: true },
+    }),
+    prisma.table.findMany({
+      where: { restaurantId: restaurant.id },
+      select: { id: true, seats: true, status: true },
+    }),
+  ]);
+
+  const bhSlots: BusinessHourSlot[] = businessHours;
+  const sdInfo: SpecialDayInfo[] = specialDays.map((sd) => ({
+    date: sd.date.toISOString().split("T")[0],
+    closed: sd.closed,
+    openTime: sd.openTime,
+    closeTime: sd.closeTime,
+  }));
+
+  if (bhSlots.length > 0) {
+    const durationMin = 90;
+    if (!isWithinBusinessHours(parsed.date, parsed.time, durationMin, bhSlots, sdInfo)) {
+      throw new Error("El horario seleccionado está fuera del horario de atención");
+    }
+
+    const resInfo: ExistingReservation[] = existingRes;
+    const tblInfo: TableInfo[] = tables;
+    const capacity = getCapacityForSlot(
+      parsed.date, parsed.time, durationMin, resInfo, tblInfo, tz,
+    );
+    if (capacity < parsed.pax) {
+      throw new Error("No hay capacidad disponible para ese horario y cantidad de personas");
+    }
+  }
+
+  let customerId: string | null = null;
+  if (parsed.contactEmail) {
+    const customer = await prisma.customer.upsert({
+      where: {
+        restaurantId_email: {
+          restaurantId: restaurant.id,
+          email: parsed.contactEmail,
+        },
+      },
+      create: {
+        restaurantId: restaurant.id,
+        name: parsed.contactName,
+        phone: parsed.contactPhone || null,
         email: parsed.contactEmail,
       },
-    },
-    create: {
-      restaurantId: restaurant.id,
-      name: parsed.contactName,
-      phone: parsed.contactPhone || null,
-      email: parsed.contactEmail,
-    },
-    update: {
-      name: parsed.contactName,
-      ...(parsed.contactPhone ? { phone: parsed.contactPhone } : {}),
-    },
-  });
+      update: {
+        name: parsed.contactName,
+        ...(parsed.contactPhone ? { phone: parsed.contactPhone } : {}),
+      },
+    });
+    customerId = customer.id;
+  }
 
   const reservation = await prisma.reservation.create({
     data: {
       restaurantId: restaurant.id,
-      customerId: customer.id,
+      customerId,
       startsAt,
       pax: parsed.pax,
       contactName: parsed.contactName,
       contactPhone: parsed.contactPhone,
-      contactEmail: parsed.contactEmail,
+      contactEmail: parsed.contactEmail || null,
       notes: parsed.notes ?? null,
       source: "WEB",
       status: "PENDING",
@@ -126,7 +192,8 @@ export async function createBackofficeReservation(formData: FormData) {
     tableId: formData.get("tableId") ? String(formData.get("tableId")) : undefined,
   });
 
-  const startsAt = new Date(`${parsed.date}T${parsed.time}:00`);
+  const tz = restaurant.timezone || "America/Argentina/Buenos_Aires";
+  const startsAt = buildDateInTz(parsed.date, parsed.time, tz);
 
   if (parsed.tableId) {
     const table = await prisma.table.findFirst({
@@ -135,35 +202,39 @@ export async function createBackofficeReservation(formData: FormData) {
     if (!table) throw new Error("Mesa no encontrada");
   }
 
-  const customer = await prisma.customer.upsert({
-    where: {
-      restaurantId_email: {
+  let customerId: string | null = null;
+  if (parsed.contactEmail) {
+    const customer = await prisma.customer.upsert({
+      where: {
+        restaurantId_email: {
+          restaurantId: restaurant.id,
+          email: parsed.contactEmail,
+        },
+      },
+      create: {
         restaurantId: restaurant.id,
+        name: parsed.contactName,
+        phone: parsed.contactPhone || null,
         email: parsed.contactEmail,
       },
-    },
-    create: {
-      restaurantId: restaurant.id,
-      name: parsed.contactName,
-      phone: parsed.contactPhone || null,
-      email: parsed.contactEmail,
-    },
-    update: {
-      name: parsed.contactName,
-      ...(parsed.contactPhone ? { phone: parsed.contactPhone } : {}),
-    },
-  });
+      update: {
+        name: parsed.contactName,
+        ...(parsed.contactPhone ? { phone: parsed.contactPhone } : {}),
+      },
+    });
+    customerId = customer.id;
+  }
 
   await prisma.reservation.create({
     data: {
       restaurantId: restaurant.id,
-      customerId: customer.id,
+      customerId,
       tableId: parsed.tableId || null,
       startsAt,
       pax: parsed.pax,
       contactName: parsed.contactName,
       contactPhone: parsed.contactPhone,
-      contactEmail: parsed.contactEmail,
+      contactEmail: parsed.contactEmail || null,
       notes: parsed.notes ?? null,
       source: parsed.source as ReservationSource,
       status: "CONFIRMED",

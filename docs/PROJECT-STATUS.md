@@ -1,8 +1,8 @@
 # barYResto — Estado del Proyecto
 
-**Última actualización:** 2026-12-15
-**Último commit:** 413a95c (2026-12-15) — `fix: close residual security and payment concurrency risks`
-**Branch activo:** `feature/pilot-phase-1-security` (pendiente merge a main)
+**Última actualización:** 2026-12-15 (post-deploy)
+**Último commit:** 9d0e5f7 (2026-12-15) — mergeado a main, desplegado en producción
+**Branch activo:** `main` (producción sincronizada)
 **Repo:** https://github.com/albanofcalegari-glitch/barYresto.git
 
 ---
@@ -11,7 +11,7 @@
 
 barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15 (backport 15.5.29) con 3 subdominios (público, admin, platform), PostgreSQL, Auth.js v5, desplegado en Docker + nginx + Cloudflare.
 
-**Estado actual:** Fase 1 completada y verificada (1.1 validación + 1.2 cierre seguridad). 61 tests pasando (re-runnable), 14/14 smoke test Docker OK, dependencias actualizadas (0 CVEs críticos prod excepto Zod aceptado), Next.js 15 params/searchParams migrados, idempotencia de pagos a nivel DB, rate limiting reforzado. Pendiente deploy.
+**Estado actual:** Fase 1 desplegada en producción (2026-12-15). 61 tests, 14/14 smoke test, 12/12 post-deploy checks PASS. Credenciales rotadas, migraciones aplicadas, backups automáticos configurados. Demo "Trattoria Demo" creada con datos ficticios completos para reunión piloto del 16/dic.
 
 **Decisiones tomadas:**
 - Arquitectura monolítica con routing por host (correcta para la escala actual)
@@ -27,12 +27,13 @@ barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15
 
 | Aspecto | Estado |
 |---|---|
-| VPS | 31.97.167.30, 8GB RAM, 96GB disco (51% usado) |
-| Containers | baryresto-app + baryresto-db — Up 8+ semanas |
+| VPS | 31.97.167.30, 8GB RAM, 96GB disco |
+| Containers | baryresto-app (Next.js 15.5.29, Node 22.24.0) + baryresto-db (PostgreSQL 16-alpine) |
 | Dominios | 3/3 accesibles via Cloudflare |
-| BD | 28 tablas, 2 restaurants, 3 users |
-| Código | Sincronizado: local = VPS = GitHub |
-| Backups | ✅ Scripts creados y verificados (ciclo backup/restore OK) |
+| BD | 28 tablas, 3 restaurants, 4 users. Migraciones: baseline + payment_idempotency |
+| Código | main@9d0e5f7 sincronizado: local = VPS = GitHub |
+| Backups | ✅ Automáticos diarios 3:00 UTC (cron), scripts verificados |
+| Credenciales | ✅ Rotadas: AUTH_SECRET, DB password, admin/owner passwords |
 | Integraciones activas | Solo core (auth, DB). Sin Cloudinary, emails, MP, Sentry |
 
 ---
@@ -53,10 +54,12 @@ barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15
 - ✅ Scripts de backup creados
 - ✅ Audit prod: 1 vuln aceptada (Zod 3.x, no explotable)
 
-### Pendientes para deploy
-- ⚠ Credenciales de seed en producción (admin123) → rotar en deploy
-- ⚠ Configurar cron de backup en VPS
-- ⚠ PostgreSQL escuchando en 0.0.0.0:5432 → restringir a Docker network
+### Resueltas en deploy (2026-12-15)
+- ✅ Credenciales de seed rotadas (admin + owner passwords)
+- ✅ AUTH_SECRET regenerado (64 bytes hex)
+- ✅ DB password regenerado (hex, URL-safe)
+- ✅ Cron de backup configurado (diario 3:00 UTC)
+- ⚠ PostgreSQL escuchando en 0.0.0.0:5432 → sin port mapping en docker-compose (mitigado)
 
 → Detalle completo: [docs/audit/12-MATRIZ-DE-RIESGOS.md](audit/12-MATRIZ-DE-RIESGOS.md)
 
@@ -103,7 +106,7 @@ barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15
 | Fase | Nombre | Estado |
 |------|--------|--------|
 | 0 | Auditoría | ✅ Completada |
-| 1 | Seguridad y estabilización | ✅ Completada (1.1 + 1.2), pendiente deploy |
+| 1 | Seguridad y estabilización | ✅ Completada y desplegada (2026-12-15) |
 | 2 | Configuración del restaurante y carta digital | Pendiente |
 | 3 | Reservas y turnos | Pendiente |
 | 4 | Salón, mesas, pedidos y cocina | Pendiente |
@@ -149,13 +152,21 @@ barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15
 
 ---
 
+## Completado en deploy (2026-12-15)
+
+1. ✅ **Merge + push** de branch `feature/pilot-phase-1-security` a main
+2. ✅ **Deploy** a VPS — main@9d0e5f7, Next.js 15.5.29, Node 22.24.0
+3. ✅ **Rotación de credenciales** — AUTH_SECRET, DB password, admin/owner passwords
+4. ✅ **Migraciones** — baseline + payment_idempotency aplicadas via SQL directo
+5. ✅ **Cron de backup** — diario 3:00 UTC, retención 30 días
+6. ✅ **Demo "Trattoria Demo"** — restaurante con datos ficticios completos
+7. ✅ **Post-deploy checks** — 12/12 PASS, 0 errores en logs
+
 ## Pendientes inmediatos
 
-1. **Merge + push** de branch `feature/pilot-phase-1-security` a main
-2. **Deploy** a VPS con rotación de credenciales
-3. **Configurar cron** de backup en VPS: `scripts/backup.sh`
-4. **Baseline migration**: `prisma migrate resolve --applied 0_baseline`
-5. **Configurar Cloudinary** en producción (habilita upload de fotos)
+1. **Configurar Cloudinary** en producción (habilita upload de fotos)
+2. **Implementar emails** (Resend) para confirmación de reservas
+3. **Iniciar Fase 2** según feedback de reunión piloto del 16/dic
 
 ---
 
@@ -197,3 +208,77 @@ barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15
 | ESLint | ✅ 1 warning menor (img tag) |
 
 → Detalle completo: [docs/FASE-01-2-CIERRE.md](FASE-01-2-CIERRE.md)
+
+---
+
+## Deploy a producción — 2026-12-15
+
+| Paso | Resultado |
+|------|-----------|
+| Push + merge a main | ✅ 9d0e5f7 |
+| Docker build en VPS | ✅ baryresto-app:latest 170MB, Node 22.24.0, Next.js 15.5.29 |
+| Baseline migration | ✅ Aplicada via SQL directo (_prisma_migrations creada) |
+| Payment idempotency migration | ✅ Unique partial index creado |
+| Rotación AUTH_SECRET | ✅ 64 bytes hex |
+| Rotación DB password | ✅ Hex URL-safe |
+| Rotación admin password | ✅ |
+| Rotación owner password | ✅ (Bruno Streppone preservado) |
+| Container restart | ✅ `docker compose up -d` (env_file recargado) |
+| Post-deploy checks | ✅ 12/12 PASS |
+| Logs post-deploy | ✅ 0 errores |
+| Cron backup diario | ✅ 3:00 UTC, retención 30 días |
+
+### Post-deploy checklist (12/12 PASS)
+
+| Check | Estado |
+|-------|--------|
+| Login admin rotado | ✅ |
+| Login owner rotado | ✅ |
+| Login Bruno preservado | ✅ |
+| Sitio público Parrilla del Bary | ✅ 200 |
+| Self-registration | ✅ 200 |
+| Platform admin | ✅ 200 |
+| BD integridad (28 tablas) | ✅ |
+| Datos existentes intactos | ✅ |
+| Rate limiting funcional | ✅ |
+| Métodos MP bloqueados | ✅ |
+| Docker health | ✅ |
+| SSL/Cloudflare | ✅ |
+
+---
+
+## Demo "Trattoria Demo" — 2026-12-15
+
+Restaurante ficticio creado via SQL directo para reunión piloto del 16/dic.
+
+| Entidad | Cantidad |
+|---------|----------|
+| Restaurant | 1 (slug: trattoria-demo, status: ACTIVE) |
+| User + Role + Permisos | 1 owner, 5 roles, 67 permisos |
+| Zonas | 3 (Salón Principal, Terraza, Barra) |
+| Mesas | 10 (S1-S5, T1-T3, B1-B2) |
+| Categorías menú | 7 (Entradas a Ensaladas) |
+| Items menú | 24 (con precios en centavos ARS) |
+| Proveedores | 4 |
+| Materias primas | 15 (con alertas: 1 crítico, 3 bajos) |
+| Recetas (BOM) | 32 ingredientes |
+| Clientes | 5 |
+| Reservas | 7 (4 past + 3 future) |
+| Órdenes cerradas | 6 (con items y pagos) |
+| Pagos | 6 (efectivo, tarjeta manual, transferencia) |
+| Stock movements | 9 (compras, ventas, merma) |
+| Sitio web | Hero + about + horarios (L-D) |
+| **Aislamiento** | ✅ 0 contaminación a otros restaurantes |
+
+**Acceso demo:**
+- Web pública: `https://baryresto.qngine.com.ar/trattoria-demo`
+- Menú digital: `https://baryresto.qngine.com.ar/trattoria-demo/menu`
+- Reservas: `https://baryresto.qngine.com.ar/trattoria-demo/reservar`
+- Admin: `https://baryresto-admin.qngine.com.ar/login` → demo@baryresto.app / Demo2026!
+
+**Limitaciones conocidas para la demo:**
+- Sin imágenes en platos (Cloudinary no configurado)
+- Sin emails de confirmación (Resend no integrado)
+- Sin Mercado Pago (deshabilitado en Fase 1)
+- Sin KDS (pantalla cocina) ni comandas impresas
+- Descuento automático de stock solo al cobrar órdenes nuevas desde la UI (no retroactivo a las órdenes demo creadas via SQL)

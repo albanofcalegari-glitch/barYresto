@@ -45,19 +45,19 @@ export default async function NuevaReservaPage() {
             />
           </div>
           <div>
-            <label className="label">Email *</label>
+            <label className="label">Teléfono *</label>
             <input
-              name="contactEmail"
+              name="contactPhone"
               required
-              type="email"
+              type="tel"
               className="input"
             />
           </div>
         </div>
 
         <div>
-          <label className="label">Telefono (opcional)</label>
-          <input name="contactPhone" type="tel" className="input" />
+          <label className="label">Email (opcional)</label>
+          <input name="contactEmail" type="email" className="input" />
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

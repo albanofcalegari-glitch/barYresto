@@ -62,35 +62,115 @@ function StatusBadge({ status }: { status: ReservationStatus }) {
   );
 }
 
+type Vista = "proximas" | "hoy" | "manana" | "semana" | "todas";
+
+function getDateRange(
+  vista: Vista,
+  fecha: string | undefined,
+  tz: string,
+): { gte: Date; lte?: Date; label: string } {
+  const nowInTz = new Date(
+    new Date().toLocaleString("en-US", { timeZone: tz }),
+  );
+  const todayStr = nowInTz.toLocaleDateString("en-CA");
+
+  if (fecha) {
+    return {
+      gte: new Date(`${fecha}T00:00:00Z`),
+      lte: new Date(`${fecha}T23:59:59Z`),
+      label: new Date(fecha + "T12:00:00").toLocaleDateString("es-AR", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+      }),
+    };
+  }
+
+  const todayStart = new Date(`${todayStr}T00:00:00Z`);
+
+  switch (vista) {
+    case "hoy":
+      return {
+        gte: todayStart,
+        lte: new Date(`${todayStr}T23:59:59Z`),
+        label: "Hoy",
+      };
+    case "manana": {
+      const tom = new Date(nowInTz);
+      tom.setDate(tom.getDate() + 1);
+      const tomStr = tom.toLocaleDateString("en-CA");
+      return {
+        gte: new Date(`${tomStr}T00:00:00Z`),
+        lte: new Date(`${tomStr}T23:59:59Z`),
+        label: "Mañana",
+      };
+    }
+    case "semana": {
+      const end = new Date(nowInTz);
+      end.setDate(end.getDate() + 7);
+      const endStr = end.toLocaleDateString("en-CA");
+      return {
+        gte: todayStart,
+        lte: new Date(`${endStr}T23:59:59Z`),
+        label: "Próximos 7 días",
+      };
+    }
+    case "todas":
+      return {
+        gte: new Date("2020-01-01T00:00:00Z"),
+        label: "Todas",
+      };
+    case "proximas":
+    default:
+      return {
+        gte: todayStart,
+        label: "Próximas",
+      };
+  }
+}
+
 export default async function ReservasPage({
   searchParams,
 }: {
-  searchParams: Promise<{ fecha?: string; estado?: string }>;
+  searchParams: Promise<{ fecha?: string; estado?: string; vista?: string }>;
 }) {
-  const { fecha, estado } = await searchParams;
+  const { fecha, estado, vista: vistaParam } = await searchParams;
   await requirePermission("reservation.create");
   const { restaurant } = await requireCurrentRestaurant();
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const selectedDate = fecha ?? today.toISOString().split("T")[0];
-  const dayStart = new Date(`${selectedDate}T00:00:00`);
-  const dayEnd = new Date(`${selectedDate}T23:59:59`);
+  const tz = restaurant.timezone || "America/Argentina/Buenos_Aires";
+  const vista: Vista = fecha
+    ? "hoy"
+    : (["proximas", "hoy", "manana", "semana", "todas"].includes(
+          vistaParam ?? "",
+        )
+        ? (vistaParam as Vista)
+        : "proximas");
 
+  const range = getDateRange(vista, fecha, tz);
   const statusFilter = estado as ReservationStatus | undefined;
 
-  const reservations = await prisma.reservation.findMany({
-    where: {
-      restaurantId: restaurant.id,
-      startsAt: { gte: dayStart, lte: dayEnd },
-      ...(statusFilter ? { status: statusFilter } : {}),
-    },
-    orderBy: { startsAt: "asc" },
-    include: {
-      table: { select: { code: true } },
-      customer: { select: { visitsCount: true } },
-    },
-  });
+  const [reservations, pendingCount] = await Promise.all([
+    prisma.reservation.findMany({
+      where: {
+        restaurantId: restaurant.id,
+        startsAt: { gte: range.gte, ...(range.lte ? { lte: range.lte } : {}) },
+        ...(statusFilter ? { status: statusFilter } : {}),
+      },
+      orderBy: { startsAt: "asc" },
+      include: {
+        table: { select: { code: true } },
+        customer: { select: { visitsCount: true } },
+      },
+    }),
+    prisma.reservation.count({
+      where: {
+        restaurantId: restaurant.id,
+        status: "PENDING",
+        startsAt: { gte: new Date() },
+      },
+    }),
+  ]);
 
   const counts = {
     total: reservations.length,
@@ -101,6 +181,14 @@ export default async function ReservasPage({
       .reduce((s, r) => s + r.pax, 0),
   };
 
+  const quickFilters: { label: string; v: Vista; active: boolean }[] = [
+    { label: "Próximas", v: "proximas", active: vista === "proximas" && !fecha },
+    { label: "Hoy", v: "hoy", active: vista === "hoy" && !fecha },
+    { label: "Mañana", v: "manana", active: vista === "manana" },
+    { label: "7 días", v: "semana", active: vista === "semana" },
+    { label: "Todas", v: "todas", active: vista === "todas" },
+  ];
+
   return (
     <div>
       <div className="flex flex-wrap items-baseline justify-between gap-4 mb-6">
@@ -110,14 +198,49 @@ export default async function ReservasPage({
         </Link>
       </div>
 
-      {/* Filters */}
+      {/* Pending alert */}
+      {pendingCount > 0 && (
+        <div className="mb-4 p-3 bg-amber-500/10 border border-amber-500/30 rounded-md flex items-center gap-3">
+          <span className="text-amber-400 text-lg">⏳</span>
+          <span className="text-sm text-amber-300">
+            <strong>{pendingCount}</strong> reserva{pendingCount > 1 ? "s" : ""} pendiente{pendingCount > 1 ? "s" : ""} de confirmar
+          </span>
+          {vista !== "proximas" && (
+            <Link
+              href="/admin/reservas?vista=proximas&estado=PENDING"
+              className="text-xs text-amber-400 hover:underline ml-auto"
+            >
+              Ver todas →
+            </Link>
+          )}
+        </div>
+      )}
+
+      {/* Quick filters */}
+      <div className="flex flex-wrap gap-2 mb-4">
+        {quickFilters.map((f) => (
+          <Link
+            key={f.v}
+            href={`/admin/reservas?vista=${f.v}${statusFilter ? `&estado=${statusFilter}` : ""}`}
+            className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${
+              f.active
+                ? "border-brand-400 bg-brand-500/20 text-brand-300"
+                : "border-th-border text-th-text-muted hover:border-brand-400/50"
+            }`}
+          >
+            {f.label}
+          </Link>
+        ))}
+      </div>
+
+      {/* Date + status filter */}
       <form className="card mb-6 flex flex-wrap items-end gap-4">
         <div>
-          <label className="label">Fecha</label>
+          <label className="label">Fecha específica</label>
           <input
             name="fecha"
             type="date"
-            defaultValue={selectedDate}
+            defaultValue={fecha ?? ""}
             className="input"
           />
         </div>
@@ -133,7 +256,21 @@ export default async function ReservasPage({
           </select>
         </div>
         <button className="btn-secondary">Filtrar</button>
+        {fecha && (
+          <Link
+            href="/admin/reservas"
+            className="text-xs text-th-text-muted hover:text-brand-300 self-center"
+          >
+            Limpiar fecha
+          </Link>
+        )}
       </form>
+
+      {/* View label */}
+      <div className="text-xs text-th-text-muted mb-3 uppercase tracking-widest">
+        {range.label}
+        {statusFilter && ` · ${STATUS_STYLES[statusFilter]?.label}`}
+      </div>
 
       {/* Summary */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
@@ -157,105 +294,115 @@ export default async function ReservasPage({
 
       {reservations.length === 0 ? (
         <div className="card text-center text-th-text-muted">
-          Sin reservas para esta fecha.
+          Sin reservas para este período.
         </div>
       ) : (
         <div className="space-y-3">
-          {reservations.map((r) => (
-            <div key={r.id} className="card flex flex-wrap items-start gap-4">
-              {/* Time */}
-              <div className="w-16 text-center">
-                <div className="text-lg font-bold">
-                  {r.startsAt.toLocaleTimeString("es-AR", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    hour12: false,
-                  })}
-                </div>
-                <div className="text-xs text-th-text-muted">{r.pax} pax</div>
-              </div>
+          {reservations.map((r) => {
+            const dateStr = r.startsAt.toLocaleDateString("es-AR", {
+              timeZone: tz,
+              weekday: "short",
+              day: "numeric",
+              month: "short",
+            });
+            const timeStr = r.startsAt.toLocaleTimeString("es-AR", {
+              timeZone: tz,
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: false,
+            });
 
-              {/* Info */}
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-semibold">{r.contactName}</span>
-                  <StatusBadge status={r.status} />
-                  <span className="text-xs text-th-text-muted">
-                    {SOURCE_LABELS[r.source] ?? r.source}
-                  </span>
-                  {r.customer && r.customer.visitsCount > 0 && (
-                    <span className="text-xs text-brand-300">
-                      {r.customer.visitsCount} visita(s)
+            return (
+              <div key={r.id} className="card flex flex-wrap items-start gap-4">
+                {/* Date + Time */}
+                <div className="w-20 text-center shrink-0">
+                  <div className="text-lg font-bold">{timeStr}</div>
+                  <div className="text-xs text-th-text-muted">{dateStr}</div>
+                  <div className="text-xs text-th-text-muted">{r.pax} pax</div>
+                </div>
+
+                {/* Info */}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-semibold">{r.contactName}</span>
+                    <StatusBadge status={r.status} />
+                    <span className="text-xs text-th-text-muted">
+                      {SOURCE_LABELS[r.source] ?? r.source}
                     </span>
+                    {r.customer && r.customer.visitsCount > 0 && (
+                      <span className="text-xs text-brand-300">
+                        {r.customer.visitsCount} visita(s)
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-sm text-th-text-muted mt-0.5">
+                    {r.contactPhone}
+                    {r.contactEmail && ` · ${r.contactEmail}`}
+                  </div>
+                  {r.table && (
+                    <div className="text-xs text-th-text-muted mt-0.5">
+                      Mesa {r.table.code}
+                    </div>
+                  )}
+                  {r.notes && (
+                    <div className="text-xs text-th-text-muted mt-1 italic">
+                      {r.notes}
+                    </div>
                   )}
                 </div>
-                <div className="text-sm text-th-text-muted mt-0.5">
-                  {r.contactPhone}
-                  {r.contactEmail && ` · ${r.contactEmail}`}
-                </div>
-                {r.table && (
-                  <div className="text-xs text-th-text-muted mt-0.5">
-                    Mesa {r.table.code}
-                  </div>
-                )}
-                {r.notes && (
-                  <div className="text-xs text-th-text-muted mt-1 italic">
-                    {r.notes}
-                  </div>
-                )}
-              </div>
 
-              {/* Actions */}
-              <div className="flex flex-wrap gap-2 items-center">
-                {r.status === "PENDING" && (
-                  <>
-                    <SafeForm action={safeConfirmReservation}>
+                {/* Actions */}
+                <div className="flex flex-wrap gap-2 items-center">
+                  {r.status === "PENDING" && (
+                    <>
+                      <SafeForm action={safeConfirmReservation}>
+                        <input type="hidden" name="id" value={r.id} />
+                        <button className="text-xs px-3 py-1.5 rounded-md bg-emerald-600 text-white hover:bg-emerald-700">
+                          Confirmar
+                        </button>
+                      </SafeForm>
+                      <SafeForm action={safeCancelReservation}>
+                        <input type="hidden" name="id" value={r.id} />
+                        <button className="text-xs text-red-400 hover:underline">
+                          Cancelar
+                        </button>
+                      </SafeForm>
+                    </>
+                  )}
+                  {r.status === "CONFIRMED" && (
+                    <>
+                      <SafeForm action={safeMarkArrived}>
+                        <input type="hidden" name="id" value={r.id} />
+                        <button className="text-xs px-3 py-1.5 rounded-md bg-blue-600 text-white hover:bg-blue-700">
+                          Llegó
+                        </button>
+                      </SafeForm>
+                      <SafeForm action={safeMarkNoShow}>
+                        <input type="hidden" name="id" value={r.id} />
+                        <button className="text-xs text-th-text-muted hover:underline">
+                          No vino
+                        </button>
+                      </SafeForm>
+                      <SafeForm action={safeCancelReservation}>
+                        <input type="hidden" name="id" value={r.id} />
+                        <button className="text-xs text-red-400 hover:underline">
+                          Cancelar
+                        </button>
+                      </SafeForm>
+                    </>
+                  )}
+                  {r.status === "ARRIVED" && (
+                    <SafeForm action={safeCompleteReservation}>
                       <input type="hidden" name="id" value={r.id} />
-                      <button className="text-xs px-3 py-1.5 rounded-md bg-emerald-600 text-white hover:bg-emerald-700">
-                        Confirmar
+                      <button className="text-xs px-3 py-1.5 rounded-md bg-zinc-700 text-white hover:bg-zinc-800">
+                        Completar
                       </button>
                     </SafeForm>
-                    <SafeForm action={safeCancelReservation}>
-                      <input type="hidden" name="id" value={r.id} />
-                      <button className="text-xs text-red-400 hover:underline">
-                        Cancelar
-                      </button>
-                    </SafeForm>
-                  </>
-                )}
-                {r.status === "CONFIRMED" && (
-                  <>
-                    <SafeForm action={safeMarkArrived}>
-                      <input type="hidden" name="id" value={r.id} />
-                      <button className="text-xs px-3 py-1.5 rounded-md bg-blue-600 text-white hover:bg-blue-700">
-                        Llegó
-                      </button>
-                    </SafeForm>
-                    <SafeForm action={safeMarkNoShow}>
-                      <input type="hidden" name="id" value={r.id} />
-                      <button className="text-xs text-th-text-muted hover:underline">
-                        No vino
-                      </button>
-                    </SafeForm>
-                    <SafeForm action={safeCancelReservation}>
-                      <input type="hidden" name="id" value={r.id} />
-                      <button className="text-xs text-red-400 hover:underline">
-                        Cancelar
-                      </button>
-                    </SafeForm>
-                  </>
-                )}
-                {r.status === "ARRIVED" && (
-                  <SafeForm action={safeCompleteReservation}>
-                    <input type="hidden" name="id" value={r.id} />
-                    <button className="text-xs px-3 py-1.5 rounded-md bg-zinc-700 text-white hover:bg-zinc-800">
-                      Completar
-                    </button>
-                  </SafeForm>
-                )}
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

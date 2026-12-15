@@ -23,7 +23,7 @@ export async function upsertBusinessHours(formData: FormData) {
   const list = z
     .array(hoursSchema)
     .parse(JSON.parse(raw))
-    .filter((h) => h.openTime < h.closeTime);
+    .filter((h) => h.openTime !== h.closeTime);
 
   await prisma.$transaction([
     prisma.businessHours.deleteMany({ where: { restaurantId: restaurant.id } }),

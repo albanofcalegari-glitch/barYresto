@@ -47,6 +47,7 @@ export default async function ReservarPage({
       <ReservationForm
         action={handleCreate}
         restaurantName={restaurant.name}
+        slug={restaurant.slug}
         waLink={waLink}
         cancelBaseUrl={`/${restaurant.slug}/cancelar`}
       />
