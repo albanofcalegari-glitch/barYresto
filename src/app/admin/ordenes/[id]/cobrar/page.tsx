@@ -76,7 +76,6 @@ export default async function CobrarPage({
             <option value="CASH">Efectivo</option>
             <option value="CARD_MANUAL">Tarjeta (manual)</option>
             <option value="TRANSFER">Transferencia</option>
-            <option value="MERCADOPAGO_LINK">Mercado Pago (link)</option>
           </select>
         </div>
 

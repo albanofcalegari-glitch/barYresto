@@ -6,6 +6,7 @@ import { prisma } from "@/db/client";
 import { assertPermission } from "@/lib/rbac";
 import { requireCurrentRestaurant } from "@/lib/tenant";
 import type { ReservationSource } from "@prisma/client";
+import { rateLimit } from "@/lib/rate-limit";
 
 // =============================================================================
 // SCHEMAS
@@ -34,6 +35,9 @@ export async function createPublicReservation(
   slug: string,
   formData: FormData,
 ) {
+  const contactEmail = String(formData.get("contactEmail") ?? "").toLowerCase();
+  rateLimit(`reservation:${contactEmail || slug}`, { windowMs: 60 * 60_000, max: 10 });
+
   const restaurant = await prisma.restaurant.findUnique({
     where: { slug },
   });
@@ -119,6 +123,13 @@ export async function createBackofficeReservation(formData: FormData) {
   });
 
   const startsAt = new Date(`${parsed.date}T${parsed.time}:00`);
+
+  if (parsed.tableId) {
+    const table = await prisma.table.findFirst({
+      where: { id: parsed.tableId, restaurantId: restaurant.id },
+    });
+    if (!table) throw new Error("Mesa no encontrada");
+  }
 
   const customer = await prisma.customer.upsert({
     where: {
@@ -255,6 +266,13 @@ export async function assignTable(formData: FormData) {
   const { restaurant } = await requireCurrentRestaurant();
   const id = String(formData.get("id") ?? "");
   const tableId = String(formData.get("tableId") ?? "") || null;
+
+  if (tableId) {
+    const table = await prisma.table.findFirst({
+      where: { id: tableId, restaurantId: restaurant.id },
+    });
+    if (!table) throw new Error("Mesa no encontrada");
+  }
 
   await prisma.reservation.updateMany({
     where: { id, restaurantId: restaurant.id },

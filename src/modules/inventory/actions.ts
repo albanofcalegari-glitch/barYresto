@@ -124,6 +124,13 @@ export async function createRawMaterial(formData: FormData) {
     supplierId: formData.get("supplierId") ? String(formData.get("supplierId")) : undefined,
   });
 
+  if (parsed.supplierId) {
+    const supplier = await prisma.supplier.findFirst({
+      where: { id: parsed.supplierId, restaurantId: restaurant.id },
+    });
+    if (!supplier) throw new Error("Proveedor no encontrado");
+  }
+
   await prisma.rawMaterial.create({
     data: {
       restaurantId: restaurant.id,
@@ -154,6 +161,13 @@ export async function updateRawMaterial(formData: FormData) {
     criticalPoint: formData.get("criticalPoint") ?? 0,
     supplierId: formData.get("supplierId") ? String(formData.get("supplierId")) : undefined,
   });
+
+  if (parsed.supplierId) {
+    const supplier = await prisma.supplier.findFirst({
+      where: { id: parsed.supplierId, restaurantId: restaurant.id },
+    });
+    if (!supplier) throw new Error("Proveedor no encontrado");
+  }
 
   await prisma.rawMaterial.updateMany({
     where: { id, restaurantId: restaurant.id },
@@ -227,7 +241,16 @@ export async function addRecipeIngredient(formData: FormData) {
 
 export async function removeRecipeIngredient(formData: FormData) {
   await assertPermission("inventory.edit");
+  const { restaurant } = await requireCurrentRestaurant();
   const id = String(formData.get("id") ?? "");
+
+  const ingredient = await prisma.recipeIngredient.findFirst({
+    where: { id },
+    include: { menuItem: { select: { restaurantId: true } } },
+  });
+  if (!ingredient || ingredient.menuItem.restaurantId !== restaurant.id) {
+    throw new Error("Ingrediente no encontrado");
+  }
 
   await prisma.recipeIngredient.delete({ where: { id } });
 
@@ -281,35 +304,48 @@ export async function registerStockEntry(formData: FormData) {
 // =============================================================================
 
 export async function deductStockForOrder(orderId: string, restaurantId: string) {
+  const existing = await prisma.stockMovement.findFirst({
+    where: { orderId, type: "SALE" },
+  });
+  if (existing) return;
+
   const orderItems = await prisma.orderItem.findMany({
     where: { orderId, status: { not: "CANCELED" } },
     select: { itemId: true, quantity: true },
   });
+
+  const deductions: { rawMaterialId: string; quantity: number }[] = [];
 
   for (const oi of orderItems) {
     const recipe = await prisma.recipeIngredient.findMany({
       where: { menuItemId: oi.itemId },
       select: { rawMaterialId: true, quantity: true },
     });
-
     for (const ingredient of recipe) {
-      const deduction = ingredient.quantity * oi.quantity;
-
-      await prisma.$transaction([
-        prisma.stockMovement.create({
-          data: {
-            restaurantId,
-            rawMaterialId: ingredient.rawMaterialId,
-            type: "SALE",
-            quantity: deduction,
-            orderId,
-          },
-        }),
-        prisma.rawMaterial.update({
-          where: { id: ingredient.rawMaterialId },
-          data: { currentStock: { decrement: deduction } },
-        }),
-      ]);
+      deductions.push({
+        rawMaterialId: ingredient.rawMaterialId,
+        quantity: ingredient.quantity * oi.quantity,
+      });
     }
   }
+
+  if (deductions.length === 0) return;
+
+  await prisma.$transaction(
+    deductions.flatMap((d) => [
+      prisma.stockMovement.create({
+        data: {
+          restaurantId,
+          rawMaterialId: d.rawMaterialId,
+          type: "SALE",
+          quantity: d.quantity,
+          orderId,
+        },
+      }),
+      prisma.rawMaterial.update({
+        where: { id: d.rawMaterialId },
+        data: { currentStock: { decrement: d.quantity } },
+      }),
+    ])
+  );
 }

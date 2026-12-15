@@ -1,0 +1,41 @@
+services:
+  app-test:
+    build: .
+    restart: "no"
+    ports:
+      - "3099:3000"
+    environment:
+      DATABASE_URL: "postgresql://testuser:testpass@db-test:5432/baryresto_test"
+      AUTH_SECRET: "test-secret-for-validation-only-32ch"
+      AUTH_URL: "http://localhost:3099"
+      APP_BASE_URL: "http://localhost:3099"
+      ADMIN_HOST: "localhost"
+      ADMIN_URL: "http://localhost:3099"
+      PLATFORM_HOST: "platform.localhost"
+      PLATFORM_URL: "http://platform.localhost:3099"
+      NODE_ENV: "production"
+    depends_on:
+      db-test:
+        condition: service_healthy
+    networks:
+      - baryresto-test
+
+  db-test:
+    image: postgres:16-alpine
+    restart: "no"
+    ports:
+      - "5499:5432"
+    environment:
+      POSTGRES_DB: baryresto_test
+      POSTGRES_USER: testuser
+      POSTGRES_PASSWORD: testpass
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U testuser -d baryresto_test"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+    networks:
+      - baryresto-test
+
+networks:
+  baryresto-test:

@@ -5,6 +5,7 @@ import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/db/client";
 import { SUPPORTED_CURRENCIES } from "@/lib/utils";
+import { rateLimit } from "@/lib/rate-limit";
 
 const validCurrencyCodes = SUPPORTED_CURRENCIES.map((c) => c.code) as [string, ...string[]];
 
@@ -26,6 +27,9 @@ const registerSchema = z.object({
 });
 
 export async function registerRestaurant(formData: FormData) {
+  const email = String(formData.get("email") ?? "").toLowerCase();
+  rateLimit(`register:${email}`, { windowMs: 60 * 60_000, max: 3 });
+
   const parsed = registerSchema.parse({
     restaurantName: String(formData.get("restaurantName") ?? ""),
     slug: String(formData.get("slug") ?? ""),

@@ -97,8 +97,26 @@ export async function revokeUser(formData: FormData) {
   const { restaurant } = await requireCurrentRestaurant();
   const membershipId = String(formData.get("membershipId") ?? "");
 
-  await prisma.userRestaurant.deleteMany({
+  const membership = await prisma.userRestaurant.findFirst({
     where: { id: membershipId, restaurantId: restaurant.id },
+    include: { role: { select: { code: true } } },
+  });
+  if (!membership) throw new Error("Membresía no encontrada");
+
+  if (membership.role.code === "OWNER") {
+    const ownerCount = await prisma.userRestaurant.count({
+      where: {
+        restaurantId: restaurant.id,
+        role: { code: "OWNER" },
+      },
+    });
+    if (ownerCount <= 1) {
+      throw new Error("No se puede revocar al último propietario del restaurante");
+    }
+  }
+
+  await prisma.userRestaurant.delete({
+    where: { id: membership.id },
   });
   revalidatePath("/admin/usuarios");
 }

@@ -161,6 +161,11 @@ export async function updateItem(formData: FormData) {
     orderIndex: formData.get("orderIndex") ?? 0,
   });
 
+  const cat = await prisma.menuCategory.findFirst({
+    where: { id: parsed.categoryId, restaurantId: restaurant.id },
+  });
+  if (!cat) throw new Error("Categoría inválida");
+
   await prisma.menuItem.updateMany({
     where: { id, restaurantId: restaurant.id },
     data: { ...parsed, imageUrl: parsed.imageUrl || null },

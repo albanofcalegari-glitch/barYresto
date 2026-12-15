@@ -83,5 +83,41 @@
 ## Deploy
 - Docker build con standalone output + sharp para imagenes
 - Dockerfile: base node:20-alpine, 3 stages (deps → builder → runner)
-- nginx config: `/etc/nginx/sites-available/baryresto` con 3 server blocks
+- nginx config: `/etc/nginx/sites-available/baryresto` con 3 server blocks (publico, admin, platform)
 - Cloudflare DNS: 3 A records proxied → 31.97.167.30
+- Backup: `scripts/backup.sh` (pg_dump comprimido, 30 días retención)
+- Restore: `scripts/restore.sh` (pide confirmación "RESTAURAR")
+
+## Testing
+- Framework: Vitest (`pnpm test`)
+- Tests unitarios: `tests/unit/rate-limit.test.ts` (4 tests)
+- Tests estáticos de seguridad: `tests/security/tenant-isolation.test.ts` (22 tests)
+- Tests de integración (PostgreSQL real): `tests/integration/tenant-isolation.test.ts` (11 tests)
+- Tests de concurrencia (PostgreSQL real): `tests/integration/concurrency.test.ts` (6 tests)
+- Total: 43 tests
+- Infra de test: `docker-compose.test.yml` (PostgreSQL 16-alpine en puerto 5499)
+- Config test DB: `.env.test` (127.0.0.1:5499, NO usar localhost por IPv6)
+
+## Seguridad (Fase 1 aplicada)
+- Rate limiting: `src/lib/rate-limit.ts` — in-memory Map, aplicado en login/registro/reservas/upload
+- Tenant isolation: TODAS las server actions validan `restaurantId` antes de operar
+- Pagos MP deshabilitados: solo CASH, CARD_MANUAL, TRANSFER permitidos
+- Upload requiere permiso `menu.edit`
+- Platform delete = soft-delete (SUSPENDED), no hard delete
+- Prisma Migrate: baseline en `prisma/migrations/0_baseline/`
+
+## Integraciones (estado actual)
+- Cloudinary: módulo existe, NO configurado en producción
+- Resend (emails): NO integrado
+- Mercado Pago: módulo existe, DESHABILITADO en Fase 1
+- Sentry: NO integrado
+- reCAPTCHA: NO integrado
+
+## Documentación
+- Auditoría: `docs/audit/` (16 documentos, 00 a 14)
+- Estado: `docs/PROJECT-STATUS.md`
+- Roadmap: `docs/ROADMAP-PILOTO.md`
+- Implementación Fase 1: `docs/implementation/FASE-01-SEGURIDAD.md`
+- Backup/Restore: `docs/operations/BACKUP-RESTORE.md`
+- Deployment: `docs/operations/DEPLOYMENT.md`
+- Tests: `docs/testing/FASE-01-RESULTADOS.md`

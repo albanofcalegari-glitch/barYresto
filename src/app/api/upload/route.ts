@@ -1,15 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
 import { requireCurrentRestaurant } from "@/lib/tenant";
 import { uploadImage, isConfigured } from "@/lib/cloudinary";
+import { assertPermission } from "@/lib/rbac";
+import { rateLimit, RateLimitError } from "@/lib/rate-limit";
 
 const MAX_SIZE = 5 * 1024 * 1024; // 5 MB
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"];
 
 export async function POST(req: NextRequest) {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "No autenticado" }, { status: 401 });
+  try {
+    await assertPermission("menu.edit");
+  } catch {
+    return NextResponse.json({ error: "Sin permiso para subir archivos" }, { status: 403 });
+  }
+
+  try {
+    rateLimit("upload:global", { windowMs: 60_000, max: 20 });
+  } catch (e) {
+    if (e instanceof RateLimitError) {
+      return NextResponse.json({ error: e.message }, { status: 429 });
+    }
+    throw e;
   }
 
   if (!isConfigured) {

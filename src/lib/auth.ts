@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/db/client";
 import type { PermissionCode } from "@/lib/permissions";
+import { rateLimit } from "@/lib/rate-limit";
 
 declare module "next-auth" {
   interface Session {
@@ -79,6 +80,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const parsed = credentialsSchema.safeParse(raw);
         if (!parsed.success) return null;
         const { email, password } = parsed.data;
+
+        rateLimit(`login:${email.toLowerCase()}`, { windowMs: 15 * 60_000, max: 10 });
 
         const user = await prisma.user.findUnique({ where: { email } });
         if (!user?.passwordHash) return null;

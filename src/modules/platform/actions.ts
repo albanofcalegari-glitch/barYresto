@@ -69,7 +69,11 @@ export async function deleteRestaurant(formData: FormData) {
   await requirePlatformAdmin();
   const id = String(formData.get("id") ?? "");
 
-  await prisma.restaurant.delete({ where: { id } });
+  await prisma.restaurant.update({
+    where: { id },
+    data: { status: "SUSPENDED" },
+  });
 
+  revalidatePath(`/platform/restaurants/${id}`);
   revalidatePath("/platform/restaurants");
 }

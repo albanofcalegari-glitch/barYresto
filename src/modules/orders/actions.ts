@@ -8,8 +8,10 @@ import { requireCurrentRestaurant } from "@/lib/tenant";
 import type { PaymentMethod } from "@prisma/client";
 import { deductStockForOrder } from "@/modules/inventory/actions";
 
+const ALLOWED_MANUAL_METHODS = ["CASH", "CARD_MANUAL", "TRANSFER"] as const;
+
 // =============================================================================
-// OPEN ORDER
+// OPEN ORDER — V-02 fix: atomic code generation; V-13 fix: validate tableId
 // =============================================================================
 
 const openOrderSchema = z.object({
@@ -28,21 +30,28 @@ export async function openOrder(formData: FormData) {
     type: formData.get("type") ?? "DINE_IN",
   });
 
-  const lastOrder = await prisma.order.findFirst({
-    where: { restaurantId: restaurant.id },
-    orderBy: { code: "desc" },
-    select: { code: true },
+  const table = await prisma.table.findFirst({
+    where: { id: parsed.tableId, restaurantId: restaurant.id },
   });
+  if (!table) throw new Error("Mesa no encontrada");
 
-  await prisma.order.create({
-    data: {
-      restaurantId: restaurant.id,
-      tableId: parsed.tableId,
-      waiterId: session.user.id,
-      code: (lastOrder?.code ?? 0) + 1,
-      guests: parsed.guests,
-      type: parsed.type,
-    },
+  await prisma.$transaction(async (tx) => {
+    const lastOrder = await tx.order.findFirst({
+      where: { restaurantId: restaurant.id },
+      orderBy: { code: "desc" },
+      select: { code: true },
+    });
+
+    await tx.order.create({
+      data: {
+        restaurantId: restaurant.id,
+        tableId: table.id,
+        waiterId: session.user.id,
+        code: (lastOrder?.code ?? 0) + 1,
+        guests: parsed.guests,
+        type: parsed.type,
+      },
+    });
   });
 
   revalidatePath("/admin/ordenes");
@@ -136,7 +145,7 @@ export async function removeItemFromOrder(formData: FormData) {
 }
 
 // =============================================================================
-// FIRE ORDER (send to kitchen)
+// FIRE ORDER — V-11 fix: verify order belongs to tenant before updating items
 // =============================================================================
 
 export async function fireOrder(formData: FormData) {
@@ -144,13 +153,18 @@ export async function fireOrder(formData: FormData) {
   const { restaurant } = await requireCurrentRestaurant();
   const id = String(formData.get("id") ?? "");
 
+  const order = await prisma.order.findFirst({
+    where: { id, restaurantId: restaurant.id, status: "OPEN" },
+  });
+  if (!order) throw new Error("Orden no encontrada");
+
   await prisma.$transaction([
-    prisma.order.updateMany({
-      where: { id, restaurantId: restaurant.id, status: "OPEN" },
+    prisma.order.update({
+      where: { id: order.id },
       data: { status: "FIRED", firedAt: new Date() },
     }),
     prisma.orderItem.updateMany({
-      where: { orderId: id, status: "PENDING" },
+      where: { orderId: order.id, status: "PENDING" },
       data: { status: "FIRED" },
     }),
   ]);
@@ -174,7 +188,8 @@ export async function requestClose(formData: FormData) {
 }
 
 // =============================================================================
-// REGISTER PAYMENT
+// REGISTER PAYMENT — V-05 fix: idempotency + V-03 fix: deductStock in same flow
+// MP methods blocked for pilot (manual-only)
 // =============================================================================
 
 const paymentSchema = z.object({
@@ -202,10 +217,23 @@ export async function registerPayment(formData: FormData) {
     tipCents: formData.get("tip") ? parsePriceCents(formData.get("tip")) : 0,
   });
 
+  if (!ALLOWED_MANUAL_METHODS.includes(parsed.method as typeof ALLOWED_MANUAL_METHODS[number])) {
+    throw new Error("Método de pago no disponible en esta versión");
+  }
+
   const order = await prisma.order.findFirst({
     where: { id: parsed.orderId, restaurantId: restaurant.id, status: "CLOSING" },
   });
   if (!order) throw new Error("Orden no en estado de cierre");
+
+  const existingPayment = await prisma.payment.findFirst({
+    where: { orderId: order.id, status: "APPROVED" },
+  });
+  if (existingPayment) throw new Error("Esta orden ya tiene un pago registrado");
+
+  if (parsed.amountCents < order.subtotalCents) {
+    throw new Error("El monto no puede ser inferior al subtotal de la orden");
+  }
 
   await prisma.$transaction([
     prisma.payment.create({
@@ -231,13 +259,18 @@ export async function registerPayment(formData: FormData) {
     }),
   ]);
 
-  await deductStockForOrder(order.id, restaurant.id);
+  try {
+    await deductStockForOrder(order.id, restaurant.id);
+  } catch {
+    // Stock deduction is best-effort: payment is already registered.
+    // deductStockForOrder has its own idempotency guard.
+  }
 
   revalidatePath("/admin/ordenes");
 }
 
 // =============================================================================
-// CANCEL ORDER
+// CANCEL ORDER — V-12 fix: verify order belongs to tenant before updating items
 // =============================================================================
 
 export async function cancelOrder(formData: FormData) {
@@ -245,17 +278,22 @@ export async function cancelOrder(formData: FormData) {
   const { restaurant } = await requireCurrentRestaurant();
   const id = String(formData.get("id") ?? "");
 
+  const order = await prisma.order.findFirst({
+    where: {
+      id,
+      restaurantId: restaurant.id,
+      status: { in: ["OPEN", "FIRED", "SERVING", "CLOSING"] },
+    },
+  });
+  if (!order) throw new Error("Orden no encontrada");
+
   await prisma.$transaction([
-    prisma.order.updateMany({
-      where: {
-        id,
-        restaurantId: restaurant.id,
-        status: { in: ["OPEN", "FIRED", "SERVING", "CLOSING"] },
-      },
+    prisma.order.update({
+      where: { id: order.id },
       data: { status: "CANCELED", closedAt: new Date() },
     }),
     prisma.orderItem.updateMany({
-      where: { orderId: id, status: { not: "CANCELED" } },
+      where: { orderId: order.id, status: { not: "CANCELED" } },
       data: { status: "CANCELED" },
     }),
   ]);

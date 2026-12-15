@@ -117,7 +117,7 @@ export default function LandingPage() {
           </h1>
 
           <p className="mx-auto mt-8 max-w-2xl text-lg md:text-xl text-th-text-muted font-light leading-relaxed">
-            Sitio web, carta por QR, reservas, salón y cobros. Simple, en español,
+            Sitio web, carta por QR, reservas y salón. Simple, en español,
             pensado para Argentina y LATAM.
           </p>
 
@@ -173,7 +173,7 @@ export default function LandingPage() {
             {[
               {
                 title: "Reservas",
-                body: "Reservas web + WhatsApp con control de cupo y confirmacion automatica.",
+                body: "Reservas desde tu sitio web con calendario y gestion de estados.",
                 icon: (
                   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
@@ -200,7 +200,7 @@ export default function LandingPage() {
               },
               {
                 title: "Cobros",
-                body: "Efectivo, tarjeta, transferencia y Mercado Pago integrado.",
+                body: "Registro de pagos en efectivo, tarjeta y transferencia.",
                 icon: (
                   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M12 1v22M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" />
