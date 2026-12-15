@@ -17,13 +17,14 @@ export const metadata = { title: "Detalle de orden" };
 export default async function OrderDetailPage({
   params,
 }: {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }) {
+  const { id } = await params;
   await requirePermission("order.edit");
   const { restaurant } = await requireCurrentRestaurant();
 
   const order = await prisma.order.findFirst({
-    where: { id: params.id, restaurantId: restaurant.id },
+    where: { id, restaurantId: restaurant.id },
     include: {
       table: { select: { code: true } },
       items: {

@@ -12,8 +12,9 @@ export const metadata = { title: "Nuevo plato" };
 export default async function NewItemPage({
   searchParams,
 }: {
-  searchParams: { categoryId?: string };
+  searchParams: Promise<{ categoryId?: string }>;
 }) {
+  const { categoryId: preselectedCategoryId } = await searchParams;
   await requirePermission("menu.edit");
   const { restaurant } = await requireCurrentRestaurant();
 
@@ -45,7 +46,7 @@ export default async function NewItemPage({
     redirect("/admin/menu");
   }
 
-  const preselected = searchParams.categoryId;
+  const preselected = preselectedCategoryId;
 
   return (
     <div className="max-w-2xl">

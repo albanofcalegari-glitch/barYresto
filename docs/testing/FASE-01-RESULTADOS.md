@@ -125,8 +125,9 @@ Tests ejecutan la función real `executePaymentTransaction`, no una reproducció
 | TypeScript | `npx tsc --noEmit` | ✅ Sin errores |
 | ESLint | `pnpm lint` | ✅ 1 warning menor (`<img>` en componente público) |
 | Audit prod | `pnpm audit --prod` | 1 vuln (Zod, aceptada) — de 38 iniciales |
-| Docker Build | `docker compose -f docker-compose.test.yml build` | ✅ Exitoso (image 636MB, node:22-alpine) |
-| Docker Smoke Test | `curl http://localhost:3099/` | ⚠ Parcial (1/14 PASS, Docker Desktop caída) |
+| Docker Build | `docker compose -f docker-compose.test.yml build` | ✅ Exitoso (image 636MB) |
+| Docker Smoke Test | 14 escenarios curl | ✅ 14/14 PASS + 6 extended |
+| Node.js 22 build | Dockerfile `node:22-alpine` | ⚠ Pendiente pull registry (DNS timeout local) |
 
 ---
 

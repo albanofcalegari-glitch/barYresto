@@ -11,13 +11,14 @@ export const metadata = { title: "Cobrar orden" };
 export default async function CobrarPage({
   params,
 }: {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }) {
+  const { id } = await params;
   await requirePermission("payment.create");
   const { restaurant } = await requireCurrentRestaurant();
 
   const order = await prisma.order.findFirst({
-    where: { id: params.id, restaurantId: restaurant.id, status: "CLOSING" },
+    where: { id, restaurantId: restaurant.id, status: "CLOSING" },
     include: {
       table: { select: { code: true } },
       items: { orderBy: { createdAt: "asc" } },

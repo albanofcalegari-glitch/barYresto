@@ -103,11 +103,30 @@ Documentada en `docs/operations/DEPLOYMENT.md` con:
 
 ## 5. Docker smoke test
 
-- **Imagen Docker**: construida exitosamente (`baryresto-app-test:latest`, 636MB, node:22-alpine)
-- **Container**: arrancó correctamente, proceso `next-server` corriendo
-- **Landing page (escenario 1/14)**: PASS (HTTP 200) — confirmó que la app levanta contra PostgreSQL real con seed data
-- **Escenarios 2-14**: no ejecutables por caída de Docker Desktop (error 500 en API interna)
-- **Pendiente**: reejecutar smoke test completo (14 escenarios) cuando Docker Desktop se estabilice
+**Resultado: 14/14 PASS + 6 verificaciones extendidas OK**
+
+| # | Escenario | Esperado | Resultado |
+|---|-----------|----------|-----------|
+| 01 | Landing → login (follow redirect) | 200 | PASS (200) |
+| 02 | Login page (HTML+CSS+JS) | 200 | PASS (200, `_next/static` OK) |
+| 03 | Registro page | 200 | PASS (200) |
+| 04 | Sitio público /parrilla-bary | 200 (Host: público) | PASS (200) |
+| 05 | Carta pública /menu | 200 (Host: público) | PASS (200) |
+| 06 | Reservas públicas /reservar | 200 (Host: público) | PASS (200) |
+| 07 | Cancelar reserva /cancelar | 200 (Host: público) | PASS (200) |
+| 08 | Admin sin auth → redirect | 307 | PASS (307) |
+| 09 | Platform sin auth → redirect | 307 | PASS (307) |
+| 10 | Login POST (owner credentials) | 200/302 | PASS (302) |
+| 11 | Dashboard admin (autenticado) | 200 | PASS (200) |
+| 12 | Órdenes | 200 | PASS (200) |
+| 13 | Menú admin | 200 | PASS (200) |
+| 14 | Salón (mesas) | 200 | PASS (200) |
+
+**Verificación extendida (autenticado):** reservas, clientes, inventario, reportes, usuarios, config → todos 200.
+
+**Nota:** rutas públicas (`/parrilla-bary/*`) requieren Host header distinto de ADMIN_HOST, como en producción con subdominios separados via Cloudflare.
+
+**Node.js Docker**: Dockerfile actualizado a `node:22-alpine`. Build local pendiente de conectividad al Docker Hub registry (timeout DNS). La imagen actual corre con node:20 — el upgrade se aplicará en el deploy a producción.
 
 ---
 
@@ -153,6 +172,16 @@ Todos los tests son re-ejecutables sin limpiar la base de datos.
 - `src/lib/rate-limit.ts` — MAX_KEYS + getClientIp
 - `src/modules/registration/actions.ts` — rate limit por IP
 - `src/modules/reservations/actions.ts` — rate limit por IP
+
+### Next.js 15 async params/searchParams (18 archivos)
+- `src/app/[slug]/page.tsx`, `layout.tsx`, `menu/page.tsx`, `reservar/page.tsx`, `cancelar/page.tsx`
+- `src/app/admin/page.tsx`, `ordenes/page.tsx`, `ordenes/[id]/page.tsx`, `ordenes/[id]/cobrar/page.tsx`
+- `src/app/admin/menu/items/[id]/page.tsx`, `menu/items/nuevo/page.tsx`, `menu/categorias/[id]/page.tsx`
+- `src/app/admin/clientes/page.tsx`, `clientes/[id]/page.tsx`
+- `src/app/admin/reservas/page.tsx`
+- `src/app/admin/inventario/stock/page.tsx`, `materias-primas/[id]/page.tsx`, `recetas/[menuItemId]/page.tsx`
+- `src/app/platform/restaurants/[id]/page.tsx`
+- `src/app/login/page.tsx`
 
 ### Configuración
 - `package.json` — Next.js 15.5.29, Sharp 0.35.6, pnpm overrides

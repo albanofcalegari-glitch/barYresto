@@ -65,18 +65,19 @@ function StatusBadge({ status }: { status: ReservationStatus }) {
 export default async function ReservasPage({
   searchParams,
 }: {
-  searchParams: { fecha?: string; estado?: string };
+  searchParams: Promise<{ fecha?: string; estado?: string }>;
 }) {
+  const { fecha, estado } = await searchParams;
   await requirePermission("reservation.create");
   const { restaurant } = await requireCurrentRestaurant();
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const selectedDate = searchParams.fecha ?? today.toISOString().split("T")[0];
+  const selectedDate = fecha ?? today.toISOString().split("T")[0];
   const dayStart = new Date(`${selectedDate}T00:00:00`);
   const dayEnd = new Date(`${selectedDate}T23:59:59`);
 
-  const statusFilter = searchParams.estado as ReservationStatus | undefined;
+  const statusFilter = estado as ReservationStatus | undefined;
 
   const reservations = await prisma.reservation.findMany({
     where: {

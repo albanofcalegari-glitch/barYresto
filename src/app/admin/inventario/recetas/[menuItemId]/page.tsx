@@ -20,13 +20,14 @@ const UNIT_LABELS: Record<string, string> = {
 export default async function RecetaDetailPage({
   params,
 }: {
-  params: { menuItemId: string };
+  params: Promise<{ menuItemId: string }>;
 }) {
+  const { menuItemId } = await params;
   await requirePermission("inventory.edit");
   const { restaurant } = await requireCurrentRestaurant();
 
   const menuItem = await prisma.menuItem.findFirst({
-    where: { id: params.menuItemId, restaurantId: restaurant.id },
+    where: { id: menuItemId, restaurantId: restaurant.id },
     include: {
       category: { select: { name: true } },
       recipe: {
@@ -49,7 +50,7 @@ export default async function RecetaDetailPage({
   async function handleAdd(formData: FormData) {
     "use server";
     await addRecipeIngredient(formData);
-    redirect(`/admin/inventario/recetas/${params.menuItemId}`);
+    redirect(`/admin/inventario/recetas/${menuItemId}`);
   }
 
   return (

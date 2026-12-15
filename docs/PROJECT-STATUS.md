@@ -1,7 +1,7 @@
 # barYResto — Estado del Proyecto
 
 **Última actualización:** 2026-12-15
-**Último commit:** a15addc (2026-05-18) — `feat: multi-currency support with dual price display`
+**Último commit:** 413a95c (2026-12-15) — `fix: close residual security and payment concurrency risks`
 **Branch activo:** `feature/pilot-phase-1-security` (pendiente merge a main)
 **Repo:** https://github.com/albanofcalegari-glitch/barYresto.git
 
@@ -11,7 +11,7 @@
 
 barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15 (backport 15.5.29) con 3 subdominios (público, admin, platform), PostgreSQL, Auth.js v5, desplegado en Docker + nginx + Cloudflare.
 
-**Estado actual:** Fase 1 completada (1.1 validación + 1.2 cierre seguridad). 61 tests pasando, dependencias actualizadas (0 CVEs críticos), idempotencia de pagos a nivel DB, rate limiting reforzado. Pendiente deploy.
+**Estado actual:** Fase 1 completada y verificada (1.1 validación + 1.2 cierre seguridad). 61 tests pasando (re-runnable), 14/14 smoke test Docker OK, dependencias actualizadas (0 CVEs críticos prod excepto Zod aceptado), Next.js 15 params/searchParams migrados, idempotencia de pagos a nivel DB, rate limiting reforzado. Pendiente deploy.
 
 **Decisiones tomadas:**
 - Arquitectura monolítica con routing por host (correcta para la escala actual)
@@ -191,5 +191,9 @@ barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15
 | Rate limit MAX_KEYS (10K) | ✅ Protección memory exhaustion |
 | Tests | ✅ 61 (antes 43) — re-runnable |
 | Audit prod | ✅ 1 vuln aceptada (Zod 3.x, no explotable) |
+| Next.js 15 async params/searchParams | ✅ 18 archivos migrados |
+| Docker smoke test (14 escenarios) | ✅ 14/14 PASS + 6 extended |
+| TypeScript strict | ✅ 0 errores |
+| ESLint | ✅ 1 warning menor (img tag) |
 
 → Detalle completo: [docs/FASE-01-2-CIERRE.md](FASE-01-2-CIERRE.md)

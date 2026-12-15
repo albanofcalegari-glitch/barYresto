@@ -18,12 +18,13 @@ const STATUS_STYLES: Record<RestaurantStatus, { label: string; cls: string }> = 
 export default async function RestaurantDetailPage({
   params,
 }: {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }) {
+  const { id } = await params;
   await requirePlatformAdmin();
 
   const restaurant = await prisma.restaurant.findUnique({
-    where: { id: params.id },
+    where: { id },
     include: {
       plan: { select: { name: true } },
       users: {

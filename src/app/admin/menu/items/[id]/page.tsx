@@ -16,14 +16,15 @@ function centsToInput(cents: number): string {
 export default async function EditItemPage({
   params,
 }: {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }) {
+  const { id } = await params;
   await requirePermission("menu.edit");
   const { restaurant } = await requireCurrentRestaurant();
 
   const [item, categories] = await Promise.all([
     prisma.menuItem.findFirst({
-      where: { id: params.id, restaurantId: restaurant.id },
+      where: { id, restaurantId: restaurant.id },
     }),
     prisma.menuCategory.findMany({
       where: { restaurantId: restaurant.id },

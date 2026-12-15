@@ -10,12 +10,13 @@ export const metadata = { title: "Clientes" };
 export default async function ClientesPage({
   searchParams,
 }: {
-  searchParams: { q?: string };
+  searchParams: Promise<{ q?: string }>;
 }) {
+  const { q } = await searchParams;
   await requirePermission("customer.edit");
   const { restaurant } = await requireCurrentRestaurant();
 
-  const search = searchParams.q?.trim() ?? "";
+  const search = q?.trim() ?? "";
 
   const customers = await prisma.customer.findMany({
     where: {

@@ -8,9 +8,10 @@ const WEEKDAYS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes
 export default async function PublicHome({
   params,
 }: {
-  params: { slug: string };
+  params: Promise<{ slug: string }>;
 }) {
-  const restaurant = await getPublicRestaurantBySlug(params.slug);
+  const { slug } = await params;
+  const restaurant = await getPublicRestaurantBySlug(slug);
   const site = restaurant.siteContent;
 
   const [hours, featured, gallery] = await Promise.all([

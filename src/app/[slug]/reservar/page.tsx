@@ -5,18 +5,20 @@ import { ReservationForm } from "./reservation-form";
 export async function generateMetadata({
   params,
 }: {
-  params: { slug: string };
+  params: Promise<{ slug: string }>;
 }) {
-  const restaurant = await getPublicRestaurantBySlug(params.slug);
+  const { slug } = await params;
+  const restaurant = await getPublicRestaurantBySlug(slug);
   return { title: `Reservar · ${restaurant.name}` };
 }
 
 export default async function ReservarPage({
   params,
 }: {
-  params: { slug: string };
+  params: Promise<{ slug: string }>;
 }) {
-  const restaurant = await getPublicRestaurantBySlug(params.slug);
+  const { slug } = await params;
+  const restaurant = await getPublicRestaurantBySlug(slug);
 
   const waLink = restaurant.whatsappPhone
     ? `https://wa.me/${restaurant.whatsappPhone.replace(/\D/g, "")}?text=${encodeURIComponent(
@@ -26,7 +28,7 @@ export default async function ReservarPage({
 
   async function handleCreate(formData: FormData): Promise<string> {
     "use server";
-    return createPublicReservation(params.slug, formData);
+    return createPublicReservation(slug, formData);
   }
 
   return (

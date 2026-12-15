@@ -25,12 +25,13 @@ const TYPE_LABELS: Record<string, { label: string; cls: string }> = {
 export default async function StockPage({
   searchParams,
 }: {
-  searchParams: { dias?: string };
+  searchParams: Promise<{ dias?: string }>;
 }) {
+  const { dias } = await searchParams;
   await requirePermission("inventory.view");
   const { restaurant } = await requireCurrentRestaurant();
 
-  const days = Number(searchParams.dias) || 7;
+  const days = Number(dias) || 7;
   const since = new Date();
   since.setDate(since.getDate() - days);
 

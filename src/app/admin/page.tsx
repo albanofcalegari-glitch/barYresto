@@ -10,8 +10,9 @@ export const metadata = { title: "Inicio" };
 export default async function AdminHome({
   searchParams,
 }: {
-  searchParams: { error?: string };
+  searchParams: Promise<{ error?: string }>;
 }) {
+  const { error } = await searchParams;
   const session = await requireSession();
 
   const restaurant = session.user.restaurantId
@@ -84,7 +85,7 @@ export default async function AdminHome({
         />
       )}
 
-      {searchParams.error === "forbidden" && (
+      {error === "forbidden" && (
         <div className="mb-6 rounded-md bg-amber-500/10 border border-amber-500/30 p-3 text-sm text-amber-400">
           No tenés permisos para acceder a esa sección.
         </div>

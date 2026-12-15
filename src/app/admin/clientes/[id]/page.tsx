@@ -10,13 +10,14 @@ export const metadata = { title: "Editar cliente" };
 export default async function EditClientePage({
   params,
 }: {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }) {
+  const { id } = await params;
   await requirePermission("customer.edit");
   const { restaurant } = await requireCurrentRestaurant();
 
   const customer = await prisma.customer.findFirst({
-    where: { id: params.id, restaurantId: restaurant.id },
+    where: { id, restaurantId: restaurant.id },
   });
   if (!customer) notFound();
 

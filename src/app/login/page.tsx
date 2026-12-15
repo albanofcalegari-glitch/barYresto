@@ -9,12 +9,13 @@ export const metadata = { title: "Ingresar" };
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: { callbackUrl?: string; error?: string; registered?: string };
+  searchParams: Promise<{ callbackUrl?: string; error?: string; registered?: string }>;
 }) {
+  const { callbackUrl, error: authError, registered } = await searchParams;
   const session = await auth();
   if (session?.user) {
     const dest = session.user.isPlatformAdmin ? "/platform" : "/admin";
-    redirect(searchParams.callbackUrl ?? dest);
+    redirect(callbackUrl ?? dest);
   }
 
   async function loginAction(formData: FormData) {
@@ -39,13 +40,13 @@ export default async function LoginPage({
           <p className="mt-3 text-sm text-zinc-500 font-light">Ingresa a tu cuenta</p>
         </div>
 
-        {searchParams.registered === "1" && (
+        {registered === "1" && (
           <div className="mb-4 rounded-lg bg-emerald-500/10 border border-emerald-500/20 p-3 text-sm text-emerald-400">
             Restaurante creado. Ingresa con tu email y contraseña.
           </div>
         )}
 
-        {searchParams.error === "CredentialsSignin" && (
+        {authError === "CredentialsSignin" && (
           <div className="mb-4 rounded-lg bg-red-500/10 border border-red-500/20 p-3 text-sm text-red-400">
             Email o contrasena incorrectos.
           </div>

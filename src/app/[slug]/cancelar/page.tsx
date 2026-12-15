@@ -5,9 +5,10 @@ import { cancelByToken } from "@/modules/reservations/actions";
 export async function generateMetadata({
   params,
 }: {
-  params: { slug: string };
+  params: Promise<{ slug: string }>;
 }) {
-  const restaurant = await getPublicRestaurantBySlug(params.slug);
+  const { slug } = await params;
+  const restaurant = await getPublicRestaurantBySlug(slug);
   return { title: `Cancelar reserva · ${restaurant.name}` };
 }
 
@@ -15,10 +16,12 @@ export default async function CancelPage({
   params,
   searchParams,
 }: {
-  params: { slug: string };
-  searchParams: { token?: string };
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ token?: string }>;
 }) {
-  const restaurant = await getPublicRestaurantBySlug(params.slug);
+  const { slug } = await params;
+  const { token } = await searchParams;
+  const restaurant = await getPublicRestaurantBySlug(slug);
 
   async function handleCancel(token: string): Promise<void> {
     "use server";
@@ -38,7 +41,7 @@ export default async function CancelPage({
         </p>
       </div>
 
-      <CancelForm action={handleCancel} defaultToken={searchParams.token} />
+      <CancelForm action={handleCancel} defaultToken={token} />
     </div>
   );
 }

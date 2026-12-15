@@ -8,9 +8,10 @@ const WEEKDAYS_SHORT = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 export async function generateMetadata({
   params,
 }: {
-  params: { slug: string };
+  params: Promise<{ slug: string }>;
 }) {
-  const restaurant = await getPublicRestaurantBySlug(params.slug);
+  const { slug } = await params;
+  const restaurant = await getPublicRestaurantBySlug(slug);
   return {
     title: restaurant.name,
     description:
@@ -24,9 +25,10 @@ export default async function PublicSiteLayout({
   params,
 }: {
   children: React.ReactNode;
-  params: { slug: string };
+  params: Promise<{ slug: string }>;
 }) {
-  const restaurant = await getPublicRestaurantBySlug(params.slug);
+  const { slug } = await params;
+  const restaurant = await getPublicRestaurantBySlug(slug);
   const base = `/${restaurant.slug}`;
   const site = restaurant.siteContent;
 

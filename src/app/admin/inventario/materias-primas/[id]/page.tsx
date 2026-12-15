@@ -10,13 +10,14 @@ export const metadata = { title: "Editar materia prima" };
 export default async function EditMateriaPage({
   params,
 }: {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }) {
+  const { id } = await params;
   await requirePermission("inventory.edit");
   const { restaurant } = await requireCurrentRestaurant();
 
   const material = await prisma.rawMaterial.findFirst({
-    where: { id: params.id, restaurantId: restaurant.id },
+    where: { id, restaurantId: restaurant.id },
   });
   if (!material) notFound();
 

@@ -5,18 +5,20 @@ import { formatMoney, formatDualMoney, SUPPORTED_CURRENCIES } from "@/lib/utils"
 export async function generateMetadata({
   params,
 }: {
-  params: { slug: string };
+  params: Promise<{ slug: string }>;
 }) {
-  const restaurant = await getPublicRestaurantBySlug(params.slug);
+  const { slug } = await params;
+  const restaurant = await getPublicRestaurantBySlug(slug);
   return { title: `Carta · ${restaurant.name}` };
 }
 
 export default async function PublicMenuPage({
   params,
 }: {
-  params: { slug: string };
+  params: Promise<{ slug: string }>;
 }) {
-  const restaurant = await getPublicRestaurantBySlug(params.slug);
+  const { slug } = await params;
+  const restaurant = await getPublicRestaurantBySlug(slug);
 
   const categories = await prisma.menuCategory.findMany({
     where: { restaurantId: restaurant.id, visible: true },

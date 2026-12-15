@@ -10,13 +10,14 @@ export const metadata = { title: "Editar categoría" };
 export default async function EditCategoryPage({
   params,
 }: {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }) {
+  const { id } = await params;
   await requirePermission("menu.edit");
   const { restaurant } = await requireCurrentRestaurant();
 
   const cat = await prisma.menuCategory.findFirst({
-    where: { id: params.id, restaurantId: restaurant.id },
+    where: { id, restaurantId: restaurant.id },
     include: { _count: { select: { items: true } } },
   });
   if (!cat) notFound();

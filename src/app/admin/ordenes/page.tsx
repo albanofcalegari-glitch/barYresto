@@ -25,13 +25,14 @@ const STATUS_STYLES: Record<OrderStatus, { label: string; cls: string }> = {
 export default async function OrdenesPage({
   searchParams,
 }: {
-  searchParams: { estado?: string };
+  searchParams: Promise<{ estado?: string }>;
 }) {
+  const { estado } = await searchParams;
   await requirePermission("order.create");
   const { restaurant } = await requireCurrentRestaurant();
 
   const activeStatuses: OrderStatus[] = ["OPEN", "FIRED", "SERVING", "CLOSING"];
-  const statusFilter = searchParams.estado as OrderStatus | undefined;
+  const statusFilter = estado as OrderStatus | undefined;
   const showActive = !statusFilter;
 
   const orders = await prisma.order.findMany({
