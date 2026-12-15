@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { rateLimit, RateLimitError } from "@/lib/rate-limit";
+import { rateLimit, RateLimitError, getClientIp } from "@/lib/rate-limit";
 
 describe("rateLimit", () => {
   it("allows requests within the limit", () => {
@@ -40,5 +40,30 @@ describe("rateLimit", () => {
     }
     expect(() => rateLimit(keyA, { windowMs: 60_000, max: 3 })).toThrow(RateLimitError);
     expect(() => rateLimit(keyB, { windowMs: 60_000, max: 3 })).not.toThrow();
+  });
+});
+
+describe("getClientIp", () => {
+  it("extracts IP from x-real-ip header", () => {
+    const h = new Headers({ "x-real-ip": "192.168.1.1" });
+    expect(getClientIp(h)).toBe("192.168.1.1");
+  });
+
+  it("extracts first IP from x-forwarded-for chain", () => {
+    const h = new Headers({ "x-forwarded-for": "10.0.0.1, 10.0.0.2, 10.0.0.3" });
+    expect(getClientIp(h)).toBe("10.0.0.1");
+  });
+
+  it("prefers x-real-ip over x-forwarded-for", () => {
+    const h = new Headers({
+      "x-real-ip": "1.2.3.4",
+      "x-forwarded-for": "5.6.7.8",
+    });
+    expect(getClientIp(h)).toBe("1.2.3.4");
+  });
+
+  it("returns 'unknown' when no IP headers present", () => {
+    const h = new Headers({});
+    expect(getClientIp(h)).toBe("unknown");
   });
 });

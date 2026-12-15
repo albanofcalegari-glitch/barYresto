@@ -18,15 +18,25 @@ describe("Cross-tenant isolation with real PostgreSQL", () => {
   // ── V-01: removeRecipeIngredient ──
 
   it("cannot delete recipe ingredient from another restaurant", async () => {
-    const rawA = await prisma.rawMaterial.create({
-      data: {
-        restaurantId: seed.restoA.id, name: "Harina", unit: "KG",
-        costPerUnit: 100, reorderPoint: 5, criticalPoint: 1,
-      },
+    let rawA = await prisma.rawMaterial.findFirst({
+      where: { restaurantId: seed.restoA.id, name: "Harina TI" },
     });
-    const ingredient = await prisma.recipeIngredient.create({
-      data: { menuItemId: seed.itemA.id, rawMaterialId: rawA.id, quantity: 0.5 },
+    if (!rawA) {
+      rawA = await prisma.rawMaterial.create({
+        data: {
+          restaurantId: seed.restoA.id, name: "Harina TI", unit: "KG",
+          costPerUnit: 100, reorderPoint: 5, criticalPoint: 1,
+        },
+      });
+    }
+    let ingredient = await prisma.recipeIngredient.findFirst({
+      where: { menuItemId: seed.itemA.id, rawMaterialId: rawA.id },
     });
+    if (!ingredient) {
+      ingredient = await prisma.recipeIngredient.create({
+        data: { menuItemId: seed.itemA.id, rawMaterialId: rawA.id, quantity: 0.5 },
+      });
+    }
 
     // Restaurant B tries to verify ownership — should fail
     const found = await prisma.recipeIngredient.findFirst({
@@ -41,10 +51,15 @@ describe("Cross-tenant isolation with real PostgreSQL", () => {
   // ── V-11/V-12: fireOrder/cancelOrder cross-tenant ──
 
   it("cannot find order from another restaurant via findFirst with restaurantId filter", async () => {
+    const nextCode = ((await prisma.order.findFirst({
+      where: { restaurantId: seed.restoA.id },
+      orderBy: { code: "desc" },
+      select: { code: true },
+    }))?.code ?? 0) + 1;
     const order = await prisma.order.create({
       data: {
         restaurantId: seed.restoA.id, tableId: seed.tableA1.id,
-        waiterId: seed.userOwnerA.id, code: 1, type: "DINE_IN",
+        waiterId: seed.userOwnerA.id, code: nextCode, type: "DINE_IN",
       },
     });
 
@@ -125,9 +140,14 @@ describe("Cross-tenant isolation with real PostgreSQL", () => {
   // ── V-08: Soft-delete verification ──
 
   it("SUSPENDED status prevents login via restaurant status check", async () => {
-    const restoC = await prisma.restaurant.create({
-      data: { slug: "resto-c-delete-test", name: "Delete Test", status: "ACTIVE", currency: "ARS" },
-    });
+    let restoC = await prisma.restaurant.findUnique({ where: { slug: "resto-c-delete-test" } });
+    if (!restoC) {
+      restoC = await prisma.restaurant.create({
+        data: { slug: "resto-c-delete-test", name: "Delete Test", status: "ACTIVE", currency: "ARS" },
+      });
+    } else {
+      await prisma.restaurant.update({ where: { id: restoC.id }, data: { status: "ACTIVE" } });
+    }
 
     await prisma.restaurant.update({
       where: { id: restoC.id },
@@ -142,10 +162,15 @@ describe("Cross-tenant isolation with real PostgreSQL", () => {
   // ── V-05: Payment idempotency ──
 
   it("can detect duplicate payment via findFirst", async () => {
+    const nextPayCode = ((await prisma.order.findFirst({
+      where: { restaurantId: seed.restoA.id },
+      orderBy: { code: "desc" },
+      select: { code: true },
+    }))?.code ?? 0) + 1;
     const orderForPay = await prisma.order.create({
       data: {
         restaurantId: seed.restoA.id, tableId: seed.tableA1.id,
-        waiterId: seed.userOwnerA.id, code: 100, type: "DINE_IN",
+        waiterId: seed.userOwnerA.id, code: nextPayCode, type: "DINE_IN",
         status: "CLOSING", subtotalCents: 500000,
       },
     });

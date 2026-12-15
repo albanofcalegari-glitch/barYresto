@@ -7,6 +7,7 @@ import { assertPermission } from "@/lib/rbac";
 import { requireCurrentRestaurant } from "@/lib/tenant";
 import type { PaymentMethod } from "@prisma/client";
 import { deductStockForOrder } from "@/modules/inventory/actions";
+import { executePaymentTransaction } from "./payment-core";
 
 const ALLOWED_MANUAL_METHODS = ["CASH", "CARD_MANUAL", "TRANSFER"] as const;
 
@@ -221,49 +222,19 @@ export async function registerPayment(formData: FormData) {
     throw new Error("Método de pago no disponible en esta versión");
   }
 
-  const order = await prisma.order.findFirst({
-    where: { id: parsed.orderId, restaurantId: restaurant.id, status: "CLOSING" },
+  await executePaymentTransaction(prisma, {
+    orderId: parsed.orderId,
+    restaurantId: restaurant.id,
+    method: parsed.method as PaymentMethod,
+    amountCents: parsed.amountCents,
+    tipCents: parsed.tipCents,
+    createdBy: session.user.id,
   });
-  if (!order) throw new Error("Orden no en estado de cierre");
-
-  const existingPayment = await prisma.payment.findFirst({
-    where: { orderId: order.id, status: "APPROVED" },
-  });
-  if (existingPayment) throw new Error("Esta orden ya tiene un pago registrado");
-
-  if (parsed.amountCents < order.subtotalCents) {
-    throw new Error("El monto no puede ser inferior al subtotal de la orden");
-  }
-
-  await prisma.$transaction([
-    prisma.payment.create({
-      data: {
-        restaurantId: restaurant.id,
-        orderId: order.id,
-        method: parsed.method as PaymentMethod,
-        amountCents: parsed.amountCents,
-        tipCents: parsed.tipCents,
-        status: "APPROVED",
-        paidAt: new Date(),
-        createdBy: session.user.id,
-      },
-    }),
-    prisma.order.update({
-      where: { id: order.id },
-      data: {
-        status: "CLOSED",
-        closedAt: new Date(),
-        tipCents: parsed.tipCents,
-        totalCents: order.subtotalCents + parsed.tipCents,
-      },
-    }),
-  ]);
 
   try {
-    await deductStockForOrder(order.id, restaurant.id);
+    await deductStockForOrder(parsed.orderId, restaurant.id);
   } catch {
-    // Stock deduction is best-effort: payment is already registered.
-    // deductStockForOrder has its own idempotency guard.
+    // best-effort: deductStockForOrder has its own idempotency guard
   }
 
   revalidatePath("/admin/ordenes");

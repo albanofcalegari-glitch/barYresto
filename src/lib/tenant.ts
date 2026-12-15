@@ -39,6 +39,18 @@ export async function requireCurrentRestaurant() {
     where: { id: restaurantId },
   });
   if (!restaurant) throw new RBACError(404, "Restaurante no encontrado");
+  if (restaurant.status === "SUSPENDED") {
+    throw new RBACError(403, "Restaurante suspendido");
+  }
+
+  if (!session.user.isPlatformAdmin) {
+    const membership = await prisma.userRestaurant.findFirst({
+      where: { userId: session.user.id, restaurantId: restaurant.id },
+    });
+    if (!membership) {
+      throw new RBACError(403, "Sin acceso al restaurante");
+    }
+  }
 
   return { session, restaurant };
 }

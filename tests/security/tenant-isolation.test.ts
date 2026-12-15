@@ -40,16 +40,16 @@ describe("Tenant isolation — orders", () => {
     expect(cancelBlock).toContain('Orden no encontrada');
   });
 
-  it("registerPayment checks idempotency (V-05)", () => {
-    const payBlock = code.slice(code.indexOf("async function registerPayment"));
-    expect(payBlock).toContain('prisma.payment.findFirst');
-    expect(payBlock).toContain('ya tiene un pago registrado');
+  it("payment uses SELECT FOR UPDATE + unique partial index (V-05)", () => {
+    const coreCode = readAction("orders/payment-core.ts");
+    expect(coreCode).toContain('FOR UPDATE');
+    expect(coreCode).toContain('Orden no en estado de cierre');
   });
 
-  it("registerPayment validates amount >= subtotal", () => {
-    const payBlock = code.slice(code.indexOf("async function registerPayment"));
-    expect(payBlock).toContain('amountCents < order.subtotalCents');
-    expect(payBlock).toContain('inferior al subtotal');
+  it("payment validates amount >= subtotal in core transaction", () => {
+    const coreCode = readAction("orders/payment-core.ts");
+    expect(coreCode).toContain('amountCents < order.subtotalCents');
+    expect(coreCode).toContain('inferior al subtotal');
   });
 
   it("registerPayment blocks MP methods for pilot", () => {
@@ -123,6 +123,36 @@ describe("Tenant isolation — menu", () => {
   });
 });
 
+describe("Session/authorization guards", () => {
+  function readLib(libPath: string): string {
+    return readFileSync(join(__dirname, "../../src/lib", libPath), "utf-8");
+  }
+
+  it("requireCurrentRestaurant rejects SUSPENDED restaurant", () => {
+    const code = readLib("tenant.ts");
+    expect(code).toContain('status === "SUSPENDED"');
+    expect(code).toContain("Restaurante suspendido");
+  });
+
+  it("requireCurrentRestaurant verifies membership in DB", () => {
+    const code = readLib("tenant.ts");
+    expect(code).toContain("userRestaurant.findFirst");
+    expect(code).toContain("Sin acceso al restaurante");
+  });
+
+  it("assertPermission rejects unauthenticated requests", () => {
+    const code = readLib("rbac.ts");
+    expect(code).toContain("No autenticado");
+    expect(code).toContain("Permiso denegado");
+  });
+
+  it("middleware requires auth for /admin and /platform routes", () => {
+    const code = readFileSync(join(__dirname, "../../src/middleware.ts"), "utf-8");
+    expect(code).toContain("getToken");
+    expect(code).toContain("/login");
+  });
+});
+
 describe("Last owner protection (V-07)", () => {
   const code = readAction("users/actions.ts");
 
@@ -160,14 +190,18 @@ describe("Rate limiting", () => {
     expect(code).toContain('rateLimit(`login:');
   });
 
-  it("registration has rate limiting", () => {
+  it("registration has rate limiting per email and per IP", () => {
     const code = readAction("registration/actions.ts");
     expect(code).toContain('rateLimit(`register:');
+    expect(code).toContain('rateLimit(`register-ip:');
+    expect(code).toContain('getClientIp');
   });
 
-  it("public reservations have rate limiting", () => {
+  it("public reservations have rate limiting per email and per IP", () => {
     const code = readAction("reservations/actions.ts");
     expect(code).toContain('rateLimit(`reservation:');
+    expect(code).toContain('rateLimit(`reservation-ip:');
+    expect(code).toContain('getClientIp');
   });
 
   it("upload has rate limiting", () => {

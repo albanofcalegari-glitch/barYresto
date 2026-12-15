@@ -2,13 +2,14 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { PrismaClient } from "@prisma/client";
 import { getTestPrisma } from "./setup";
 import bcrypt from "bcryptjs";
+import { executePaymentTransaction } from "../../src/modules/orders/payment-core";
 
 let prisma: PrismaClient;
 let restaurantId: string;
 let tableId: string;
 let waiterId: string;
 let menuItemId: string;
-let codeSeq = Math.floor(Date.now() / 1000) % 100000;
+let codeSeq = 0;
 
 beforeAll(async () => {
   prisma = getTestPrisma();
@@ -49,6 +50,13 @@ beforeAll(async () => {
   menuItemId = item!.id;
   const user = await prisma.user.findUnique({ where: { email: "waiter-conc@test.com" } });
   waiterId = user!.id;
+
+  const lastOrder = await prisma.order.findFirst({
+    where: { restaurantId },
+    orderBy: { code: "desc" },
+    select: { code: true },
+  });
+  codeSeq = (lastOrder?.code ?? 0) + 1000;
 }, 30_000);
 
 afterAll(async () => {
@@ -96,8 +104,8 @@ describe("Concurrent order code generation (V-02)", () => {
   }, 30_000);
 });
 
-describe("Concurrent payment registration (V-05)", () => {
-  it("only one payment succeeds for a CLOSING order", async () => {
+describe("Concurrent payment registration — real business logic (V-05)", () => {
+  it("20 concurrent payments → exactly 1 APPROVED, order CLOSED once", async () => {
     const order = await prisma.order.create({
       data: {
         restaurantId, tableId, waiterId,
@@ -106,49 +114,144 @@ describe("Concurrent payment registration (V-05)", () => {
       },
     });
 
-    const promises = Array.from({ length: 5 }, () =>
-      (async () => {
-        const existing = await prisma.payment.findFirst({
-          where: { orderId: order.id, status: "APPROVED" },
-        });
-        if (existing) throw new Error("already paid");
-
-        return prisma.$transaction([
-          prisma.payment.create({
-            data: {
-              restaurantId, orderId: order.id,
-              method: "CASH", amountCents: 300000, status: "APPROVED",
-              paidAt: new Date(), createdBy: waiterId,
-            },
-          }),
-          prisma.order.update({
-            where: { id: order.id },
-            data: { status: "CLOSED", closedAt: new Date() },
-          }),
-        ]);
-      })(),
+    const promises = Array.from({ length: 20 }, () =>
+      executePaymentTransaction(prisma, {
+        orderId: order.id,
+        restaurantId,
+        method: "CASH",
+        amountCents: 300000,
+        tipCents: 0,
+        createdBy: waiterId,
+      }),
     );
 
     const results = await Promise.allSettled(promises);
     const successes = results.filter((r) => r.status === "fulfilled");
+    const failures = results.filter((r) => r.status === "rejected");
 
-    // At most one should succeed (the check-then-act pattern has a small race window)
+    expect(successes).toHaveLength(1);
+    expect(failures).toHaveLength(19);
+
     const payments = await prisma.payment.count({
       where: { orderId: order.id, status: "APPROVED" },
     });
-    // With the current idempotency guard, 1 or more may slip through in extreme concurrency
-    // But typically only 1 succeeds because findFirst returns null only for the first racer
-    expect(payments).toBeGreaterThanOrEqual(1);
+    expect(payments).toBe(1);
 
-    // If more than 1 payment exists, this is a known limitation documented below
-    if (payments > 1) {
-      console.warn(
-        `CONCURRENCY NOTE: ${payments} payments registered for order ${order.id}. ` +
-        `The check-then-act pattern has a small race window. ` +
-        `A unique constraint on (orderId, status='APPROVED') would close this gap.`,
-      );
-    }
+    const closedOrder = await prisma.order.findUnique({ where: { id: order.id } });
+    expect(closedOrder!.status).toBe("CLOSED");
   }, 30_000);
+
+  it("second payment attempt on already-CLOSED order fails", async () => {
+    const order = await prisma.order.create({
+      data: {
+        restaurantId, tableId, waiterId,
+        code: ++codeSeq, type: "DINE_IN", status: "CLOSING",
+        subtotalCents: 500000, totalCents: 500000,
+      },
+    });
+
+    await executePaymentTransaction(prisma, {
+      orderId: order.id,
+      restaurantId,
+      method: "CASH",
+      amountCents: 500000,
+      tipCents: 10000,
+      createdBy: waiterId,
+    });
+
+    await expect(
+      executePaymentTransaction(prisma, {
+        orderId: order.id,
+        restaurantId,
+        method: "TRANSFER",
+        amountCents: 500000,
+        tipCents: 0,
+        createdBy: waiterId,
+      }),
+    ).rejects.toThrow("Orden no en estado de cierre");
+
+    const payments = await prisma.payment.count({
+      where: { orderId: order.id, status: "APPROVED" },
+    });
+    expect(payments).toBe(1);
+  }, 15_000);
+
+  it("payment below subtotal is rejected atomically", async () => {
+    const order = await prisma.order.create({
+      data: {
+        restaurantId, tableId, waiterId,
+        code: ++codeSeq, type: "DINE_IN", status: "CLOSING",
+        subtotalCents: 500000, totalCents: 500000,
+      },
+    });
+
+    await expect(
+      executePaymentTransaction(prisma, {
+        orderId: order.id,
+        restaurantId,
+        method: "CASH",
+        amountCents: 400000,
+        tipCents: 0,
+        createdBy: waiterId,
+      }),
+    ).rejects.toThrow("El monto no puede ser inferior al subtotal");
+
+    const orderAfter = await prisma.order.findUnique({ where: { id: order.id } });
+    expect(orderAfter!.status).toBe("CLOSING");
+
+    const payments = await prisma.payment.count({ where: { orderId: order.id } });
+    expect(payments).toBe(0);
+  }, 15_000);
+
+  it("tip is tracked correctly through real transaction", async () => {
+    const order = await prisma.order.create({
+      data: {
+        restaurantId, tableId, waiterId,
+        code: ++codeSeq, type: "DINE_IN", status: "CLOSING",
+        subtotalCents: 300000, totalCents: 300000,
+      },
+    });
+
+    await executePaymentTransaction(prisma, {
+      orderId: order.id,
+      restaurantId,
+      method: "CARD_MANUAL",
+      amountCents: 350000,
+      tipCents: 50000,
+      createdBy: waiterId,
+    });
+
+    const closed = await prisma.order.findUnique({ where: { id: order.id } });
+    expect(closed!.status).toBe("CLOSED");
+    expect(closed!.tipCents).toBe(50000);
+    expect(closed!.totalCents).toBe(350000);
+    expect(closed!.subtotalCents).toBe(300000);
+
+    const payment = await prisma.payment.findFirst({ where: { orderId: order.id } });
+    expect(payment!.tipCents).toBe(50000);
+    expect(payment!.method).toBe("CARD_MANUAL");
+  }, 15_000);
+
+  it("payment for wrong restaurant is rejected", async () => {
+    const order = await prisma.order.create({
+      data: {
+        restaurantId, tableId, waiterId,
+        code: ++codeSeq, type: "DINE_IN", status: "CLOSING",
+        subtotalCents: 300000, totalCents: 300000,
+      },
+    });
+
+    await expect(
+      executePaymentTransaction(prisma, {
+        orderId: order.id,
+        restaurantId: "nonexistent-restaurant-id",
+        method: "CASH",
+        amountCents: 300000,
+        tipCents: 0,
+        createdBy: waiterId,
+      }),
+    ).rejects.toThrow("Orden no en estado de cierre");
+  }, 15_000);
 });
 
 describe("Atomicity — stock deduction", () => {
@@ -245,43 +348,72 @@ describe("Canceled order does not deduct stock", () => {
   });
 });
 
-describe("Payment amount validation", () => {
-  it("rejects payment below subtotal (application-level)", () => {
-    const subtotalCents = 500000;
-    const amountCents = 400000;
-    expect(amountCents < subtotalCents).toBe(true);
-  });
-
-  it("tip is tracked separately from subtotal", async () => {
+describe("Unique index enforcement at DB level", () => {
+  it("DB rejects second APPROVED payment for same order (raw insert)", async () => {
     const order = await prisma.order.create({
       data: {
         restaurantId, tableId, waiterId,
         code: ++codeSeq, type: "DINE_IN", status: "CLOSING",
-        subtotalCents: 300000, totalCents: 300000,
+        subtotalCents: 200000, totalCents: 200000,
       },
     });
 
-    const tipCents = 50000;
-    await prisma.$transaction([
+    await prisma.payment.create({
+      data: {
+        restaurantId, orderId: order.id,
+        method: "CASH", amountCents: 200000,
+        status: "APPROVED", paidAt: new Date(), createdBy: waiterId,
+      },
+    });
+
+    await expect(
       prisma.payment.create({
         data: {
           restaurantId, orderId: order.id,
-          method: "CASH", amountCents: 300000, tipCents,
+          method: "TRANSFER", amountCents: 200000,
           status: "APPROVED", paidAt: new Date(), createdBy: waiterId,
         },
       }),
-      prisma.order.update({
-        where: { id: order.id },
-        data: {
-          status: "CLOSED", closedAt: new Date(),
-          tipCents, totalCents: 300000 + tipCents,
-        },
-      }),
-    ]);
+    ).rejects.toThrow();
 
-    const closed = await prisma.order.findUnique({ where: { id: order.id } });
-    expect(closed!.tipCents).toBe(50000);
-    expect(closed!.totalCents).toBe(350000);
-    expect(closed!.subtotalCents).toBe(300000);
+    const count = await prisma.payment.count({
+      where: { orderId: order.id, status: "APPROVED" },
+    });
+    expect(count).toBe(1);
+  });
+
+  it("PENDING + REJECTED payments are allowed alongside APPROVED", async () => {
+    const order = await prisma.order.create({
+      data: {
+        restaurantId, tableId, waiterId,
+        code: ++codeSeq, type: "DINE_IN", status: "CLOSING",
+        subtotalCents: 150000, totalCents: 150000,
+      },
+    });
+
+    await prisma.payment.create({
+      data: {
+        restaurantId, orderId: order.id,
+        method: "CASH", amountCents: 150000,
+        status: "REJECTED", createdBy: waiterId,
+      },
+    });
+    await prisma.payment.create({
+      data: {
+        restaurantId, orderId: order.id,
+        method: "CASH", amountCents: 150000,
+        status: "PENDING", createdBy: waiterId,
+      },
+    });
+    await prisma.payment.create({
+      data: {
+        restaurantId, orderId: order.id,
+        method: "CASH", amountCents: 150000,
+        status: "APPROVED", paidAt: new Date(), createdBy: waiterId,
+      },
+    });
+
+    const total = await prisma.payment.count({ where: { orderId: order.id } });
+    expect(total).toBe(3);
   });
 });

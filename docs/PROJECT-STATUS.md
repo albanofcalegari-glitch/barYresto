@@ -9,9 +9,9 @@
 
 ## Resumen ejecutivo
 
-barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 14 con 3 subdominios (público, admin, platform), PostgreSQL, Auth.js v5, desplegado en Docker + nginx + Cloudflare.
+barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15 (backport 15.5.29) con 3 subdominios (público, admin, platform), PostgreSQL, Auth.js v5, desplegado en Docker + nginx + Cloudflare.
 
-**Estado actual:** Fase 1 (seguridad y estabilización) completada y validada (Fase 1.1). 43 tests pasando, build Docker exitoso, migración validada, backup/restore verificado. Pendiente deploy.
+**Estado actual:** Fase 1 completada (1.1 validación + 1.2 cierre seguridad). 61 tests pasando, dependencias actualizadas (0 CVEs críticos), idempotencia de pagos a nivel DB, rate limiting reforzado. Pendiente deploy.
 
 **Decisiones tomadas:**
 - Arquitectura monolítica con routing por host (correcta para la escala actual)
@@ -39,13 +39,19 @@ barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 14
 
 ## Vulnerabilidades — Estado post Fase 1
 
-### Resueltas en Fase 1
-- ✅ Next.js actualizado a 14.2.35 (CVE middleware bypass)
+### Resueltas en Fase 1 (1.1 + 1.2)
+- ✅ Next.js actualizado a 15.5.29 (CVEs critical parcheados)
+- ✅ Sharp actualizado a 0.35.6 (RCE fix)
+- ✅ PostCSS actualizado a 8.5.35 (file disclosure fix)
+- ✅ Node.js Docker actualizado a 22-alpine (LTS)
 - ✅ Auth.js actualizado a beta.32 (CVE fail-open + homoglyph)
 - ✅ 15 vulnerabilidades multi-tenant corregidas (V-01 a V-19)
-- ✅ Rate limiting en login, registro, reservas, uploads
+- ✅ Idempotencia de pagos garantizada a nivel DB (unique index + FOR UPDATE)
+- ✅ Rate limiting en login, registro, reservas, uploads + protección IP
+- ✅ Verificación de membresía y estado de restaurante por request
 - ✅ Métodos MP bloqueados (solo efectivo/tarjeta/transferencia)
 - ✅ Scripts de backup creados
+- ✅ Audit prod: 1 vuln aceptada (Zod 3.x, no explotable)
 
 ### Pendientes para deploy
 - ⚠ Credenciales de seed en producción (admin123) → rotar en deploy
@@ -97,11 +103,11 @@ barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 14
 | Fase | Nombre | Estado |
 |------|--------|--------|
 | 0 | Auditoría | ✅ Completada |
-| 1 | Seguridad y estabilización | ✅ Validada (1.1), pendiente deploy |
+| 1 | Seguridad y estabilización | ✅ Completada (1.1 + 1.2), pendiente deploy |
 | 2 | Configuración del restaurante y carta digital | Pendiente |
 | 3 | Reservas y turnos | Pendiente |
 | 4 | Salón, mesas, pedidos y cocina | Pendiente |
-| 5 | Caja y ventas | Pendiente |
+| 5 | Caja y registro manual de cobros | Pendiente |
 | 6 | Compras, inventario, materias primas y recetas | Pendiente |
 | 7 | Dashboard y reportes | Pendiente |
 | 8 | Pruebas integrales, despliegue y piloto | Pendiente |
@@ -167,3 +173,23 @@ barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 14
 | Bug encontrado | ✅ role.name→role.code corregido |
 
 → Detalle completo: [docs/FASE-01-1-VALIDACION.md](FASE-01-1-VALIDACION.md)
+
+---
+
+## Fase 1.2 — Cierre seguridad e integridad (2026-12-15)
+
+| Mejora | Resultado |
+|--------|-----------|
+| Next.js 14.2.35 → 15.5.29 | ✅ 0 CVEs críticos (antes 3) |
+| Sharp 0.34.5 → 0.35.6 | ✅ RCE parcheado |
+| PostCSS 8.4.31 → 8.5.35 (override) | ✅ File disclosure parcheado |
+| Node.js Docker 20 → 22 | ✅ LTS actual |
+| Payment idempotency (DB) | ✅ Unique partial index + FOR UPDATE |
+| Restaurante SUSPENDED guard | ✅ Verificación por request |
+| Membresía verificada por request | ✅ Bloquea usuarios revocados |
+| Rate limit por IP (registro/reservas) | ✅ Protección email rotation |
+| Rate limit MAX_KEYS (10K) | ✅ Protección memory exhaustion |
+| Tests | ✅ 61 (antes 43) — re-runnable |
+| Audit prod | ✅ 1 vuln aceptada (Zod 3.x, no explotable) |
+
+→ Detalle completo: [docs/FASE-01-2-CIERRE.md](FASE-01-2-CIERRE.md)

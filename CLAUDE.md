@@ -1,7 +1,7 @@
 # barYResto — SaaS multi-tenant para bares y restaurantes
 
 ## Stack
-- Next.js 14 (App Router) + TypeScript
+- Next.js 15 (App Router, backport 15.5.29) + TypeScript
 - Prisma 5 + PostgreSQL
 - Auth.js v5 (NextAuth, Credentials + JWT)
 - Tailwind CSS + tema Qngine (dark purple)
@@ -82,7 +82,7 @@
 
 ## Deploy
 - Docker build con standalone output + sharp para imagenes
-- Dockerfile: base node:20-alpine, 3 stages (deps → builder → runner)
+- Dockerfile: base node:22-alpine, 3 stages (deps → builder → runner)
 - nginx config: `/etc/nginx/sites-available/baryresto` con 3 server blocks (publico, admin, platform)
 - Cloudflare DNS: 3 A records proxied → 31.97.167.30
 - Backup: `scripts/backup.sh` (pg_dump comprimido, 30 días retención)
@@ -90,13 +90,16 @@
 
 ## Testing
 - Framework: Vitest (`pnpm test`)
-- Tests unitarios: `tests/unit/rate-limit.test.ts` (4 tests)
-- Tests estáticos de seguridad: `tests/security/tenant-isolation.test.ts` (22 tests)
+- Tests unitarios: `tests/unit/rate-limit.test.ts` (8 tests)
+- Tests estáticos de seguridad: `tests/security/tenant-isolation.test.ts` (26 tests)
 - Tests de integración (PostgreSQL real): `tests/integration/tenant-isolation.test.ts` (11 tests)
-- Tests de concurrencia (PostgreSQL real): `tests/integration/concurrency.test.ts` (6 tests)
-- Total: 43 tests
+- Tests de concurrencia y pagos (PostgreSQL real): `tests/integration/concurrency.test.ts` (9 tests)
+- Tests de autorización (PostgreSQL real): `tests/integration/authorization.test.ts` (7 tests)
+- Total: 61 tests
+- Re-runnable: todos los tests pueden ejecutarse múltiples veces sin limpiar la DB
 - Infra de test: `docker-compose.test.yml` (PostgreSQL 16-alpine en puerto 5499)
 - Config test DB: `.env.test` (127.0.0.1:5499, NO usar localhost por IPv6)
+- Nota: La migración `Payment_orderId_approved_unique` debe aplicarse en la DB de test
 
 ## Seguridad (Fase 1 aplicada)
 - Rate limiting: `src/lib/rate-limit.ts` — in-memory Map, aplicado en login/registro/reservas/upload

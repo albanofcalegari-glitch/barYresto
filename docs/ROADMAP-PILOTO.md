@@ -41,9 +41,9 @@
 - No reiniciar servicios productivos
 
 ### Postergado explícitamente
-- Mercado Pago y pagos electrónicos
-- QR de pago
-- Membresías y suscripciones
+- **Mercado Pago — POSTERGADO INDEFINIDAMENTE** (no forma parte de ninguna fase)
+- **Cobros mediante QR — POSTERGADO** (requiere MP o integración alternativa)
+- **Membresías, planes y suscripciones — POSTERGADO**
 - Facturación ARCA
 - WhatsApp Cloud API
 - Delivery
@@ -87,14 +87,17 @@
 
 ---
 
-## Fase 5 — Caja y ventas
+## Fase 5 — Caja y registro manual de cobros
 
 ### Objetivos
 - Cierre de caja diario
-- Integración Mercado Pago (checkout + QR)
+- Registro manual de medios de cobro: efectivo, débito, crédito, transferencia, otros
 - Propinas configurables
 - Descuentos y cortesías
 - Ticket de venta imprimible
+
+> **Nota:** Mercado Pago, QR de pago, membresías y suscripciones quedan postergados
+> indefinidamente. La Fase 5 incluye exclusivamente caja y registro manual.
 
 ---
 

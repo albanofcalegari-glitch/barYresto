@@ -6,7 +6,8 @@ import { prisma } from "@/db/client";
 import { assertPermission } from "@/lib/rbac";
 import { requireCurrentRestaurant } from "@/lib/tenant";
 import type { ReservationSource } from "@prisma/client";
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimit, getClientIp } from "@/lib/rate-limit";
+import { headers } from "next/headers";
 
 // =============================================================================
 // SCHEMAS
@@ -35,6 +36,9 @@ export async function createPublicReservation(
   slug: string,
   formData: FormData,
 ) {
+  const ip = getClientIp(await headers());
+  rateLimit(`reservation-ip:${ip}`, { windowMs: 60 * 60_000, max: 20 });
+
   const contactEmail = String(formData.get("contactEmail") ?? "").toLowerCase();
   rateLimit(`reservation:${contactEmail || slug}`, { windowMs: 60 * 60_000, max: 10 });
 

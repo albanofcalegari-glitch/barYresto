@@ -1,6 +1,6 @@
 # Fase 1 — Resultados de Testing
 
-**Fecha:** 2026-12-15 (actualizado)  
+**Fecha:** 2026-12-15 (Fase 1.2)  
 **Framework:** Vitest 5.1.2  
 **Comando:** `pnpm test`
 
@@ -10,19 +10,21 @@
 
 | Suite | Tests | Pasados | Fallidos |
 |-------|-------|---------|----------|
-| unit/rate-limit.test.ts | 4 | 4 | 0 |
-| security/tenant-isolation.test.ts | 22 | 22 | 0 |
+| unit/rate-limit.test.ts | 8 | 8 | 0 |
+| security/tenant-isolation.test.ts | 26 | 26 | 0 |
 | integration/tenant-isolation.test.ts | 11 | 11 | 0 |
-| integration/concurrency.test.ts | 6 | 6 | 0 |
-| **Total** | **43** | **43** | **0** |
+| integration/concurrency.test.ts | 9 | 9 | 0 |
+| integration/authorization.test.ts | 7 | 7 | 0 |
+| **Total** | **61** | **61** | **0** |
 
-**Duración:** ~11s
+**Duración:** ~5-7s  
+**Re-runnability:** Verificada (3 corridas consecutivas sin limpiar DB)
 
 ---
 
 ## Detalle por suite
 
-### Rate Limiter — Unit (4 tests)
+### Rate Limiter — Unit (8 tests)
 
 | Test | Resultado |
 |------|-----------|
@@ -30,8 +32,12 @@
 | Bloquea requests que exceden el límite | ✅ |
 | Incluye retryAfterMs en el error | ✅ |
 | Ventanas separadas por key | ✅ |
+| getClientIp extrae IP de x-real-ip | ✅ |
+| getClientIp extrae primer IP de x-forwarded-for | ✅ |
+| getClientIp prefiere x-real-ip sobre x-forwarded-for | ✅ |
+| getClientIp retorna 'unknown' sin headers | ✅ |
 
-### Tenant Isolation — Static Analysis (22 tests)
+### Tenant Isolation — Static Analysis (26 tests)
 
 Verifican presencia de patrones de seguridad en código fuente.
 
@@ -41,8 +47,8 @@ Verifican presencia de patrones de seguridad en código fuente.
 | openOrder usa transacción para código atómico | V-02 | ✅ |
 | fireOrder valida orden pertenece al tenant | V-11 | ✅ |
 | cancelOrder valida orden pertenece al tenant | V-12 | ✅ |
-| registerPayment chequea idempotencia | V-05 | ✅ |
-| registerPayment valida monto >= subtotal | — | ✅ |
+| Payment usa SELECT FOR UPDATE + unique index | V-05 | ✅ |
+| Payment valida monto >= subtotal en core | — | ✅ |
 | registerPayment bloquea métodos MP | — | ✅ |
 | removeRecipeIngredient valida tenant via menuItem | V-01 | ✅ |
 | createRawMaterial valida supplierId | V-17 | ✅ |
@@ -55,15 +61,18 @@ Verifican presencia de patrones de seguridad en código fuente.
 | revokeUser previene revocar último OWNER | V-07 | ✅ |
 | deleteRestaurant usa soft-delete | V-08 | ✅ |
 | Upload chequea permiso menu.edit | V-19 | ✅ |
+| requireCurrentRestaurant rechaza SUSPENDED | — | ✅ |
+| requireCurrentRestaurant verifica membresía | — | ✅ |
+| assertPermission rechaza no autenticado | — | ✅ |
+| Middleware requiere auth para rutas protegidas | — | ✅ |
 | Login tiene rate limiting | — | ✅ |
-| Registration tiene rate limiting | — | ✅ |
-| Reservas públicas tienen rate limiting | — | ✅ |
+| Registration tiene rate limiting per email + per IP | — | ✅ |
+| Reservas públicas tienen rate limiting per email + per IP | — | ✅ |
 | Upload tiene rate limiting | — | ✅ |
 
 ### Tenant Isolation — Integration con PostgreSQL (11 tests)
 
-Ejecutados contra PostgreSQL 16-alpine real (Docker, puerto 5499).  
-Seed: 2 restaurantes con roles, permisos, mesas, menú, proveedores.
+Ejecutados contra PostgreSQL 16-alpine real (Docker, puerto 5499).
 
 | Test | Vuln | Resultado |
 |------|------|-----------|
@@ -79,16 +88,33 @@ Seed: 2 restaurantes con roles, permisos, mesas, menú, proveedores.
 | Restaurante A no ve items de Restaurante B | — | ✅ |
 | Restaurante B no ve mesas de Restaurante A | — | ✅ |
 
-### Concurrencia — Integration con PostgreSQL (6 tests)
+### Concurrency + Payment — Integration con PostgreSQL (9 tests)
 
-| Test | Vuln | Resultado | Nota |
-|------|------|-----------|------|
-| 20 órdenes simultáneas = códigos únicos | V-02 | ✅ | Algunas fallan por serialización — esperado |
-| Solo 1 pago aprobado por orden | V-05 | ✅ | Race window documentada |
-| Deducción stock idempotente | V-03/V-04 | ✅ | |
-| Orden cancelada no descuenta stock | — | ✅ | |
-| Monto < subtotal rechazado | — | ✅ | |
-| Propina separada de subtotal | — | ✅ | |
+Tests ejecutan la función real `executePaymentTransaction`, no una reproducción.
+
+| Test | Resultado | Nota |
+|------|-----------|------|
+| 20 órdenes simultáneas = códigos únicos | ✅ | Serialization failures esperadas |
+| **20 pagos concurrentes → exactamente 1 APPROVED** | ✅ | FOR UPDATE + unique index |
+| Segundo pago en orden CLOSED rechazado | ✅ | |
+| Pago con monto < subtotal rechazado atómicamente | ✅ | Orden queda en CLOSING |
+| Propina tracked correctamente | ✅ | |
+| Pago a restaurante incorrecto rechazado | ✅ | |
+| DB rechaza segundo APPROVED via unique index | ✅ | Raw insert directo |
+| PENDING/REJECTED permitidos junto a APPROVED | ✅ | Partial index solo aplica a APPROVED |
+| Stock deduction idempotente | ✅ | |
+
+### Authorization — Integration con PostgreSQL (7 tests)
+
+| Test | Resultado |
+|------|-----------|
+| Restaurante SUSPENDED bloqueado | ✅ |
+| Restaurante SUSPENDED en endpoint público | ✅ |
+| Membresía revocada bloquea acceso | ✅ |
+| Conteo de OWNERs correcto | ✅ |
+| Remoción de OWNER extra funciona | ✅ |
+| 5 intentos concurrentes de revocar OWNERs → al menos 1 sobrevive | ✅ |
+| Cross-tenant: datos de restaurante B invisibles para A | ✅ |
 
 ---
 
@@ -97,12 +123,13 @@ Seed: 2 restaurantes con roles, permisos, mesas, menú, proveedores.
 | Check | Comando | Resultado |
 |-------|---------|-----------|
 | TypeScript | `npx tsc --noEmit` | ✅ Sin errores |
-| ESLint | `pnpm lint` | ✅ 1 warning menor |
-| Docker Build (Linux) | `docker compose build` | ✅ Exitoso |
-| Audit | `pnpm audit` | 81 vulns (3 critical accionables — Next.js upgrade recomendado) |
+| ESLint | `pnpm lint` | ✅ 1 warning menor (`<img>` en componente público) |
+| Audit prod | `pnpm audit --prod` | 1 vuln (Zod, aceptada) — de 38 iniciales |
+| Docker Build | `docker compose -f docker-compose.test.yml build` | ✅ Exitoso (image 636MB, node:22-alpine) |
+| Docker Smoke Test | `curl http://localhost:3099/` | ⚠ Parcial (1/14 PASS, Docker Desktop caída) |
 
 ---
 
-## Bug encontrado durante testing
+## Bug encontrado durante Fase 1.1
 
 **`role.name` vs `role.code` en `revokeUser`:** La protección de último OWNER usaba `role.name === "OWNER"` pero `name` es "Propietario" (display name). Corregido a `role.code === "OWNER"`. Verificado con test de integración.
