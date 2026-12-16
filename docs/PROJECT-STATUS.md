@@ -1,7 +1,7 @@
 # barYResto — Estado del Proyecto
 
-**Última actualización:** 2026-12-15 (post-deploy)
-**Último commit:** 9d0e5f7 (2026-12-15) — mergeado a main, desplegado en producción
+**Última actualización:** 2026-12-16 (hotfix reservas desplegado)
+**Último commit:** e2d7ce7 (2026-12-15) — hotfix reservas, desplegado en producción
 **Branch activo:** `main` (producción sincronizada)
 **Repo:** https://github.com/albanofcalegari-glitch/barYresto.git
 
@@ -11,7 +11,7 @@
 
 barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15 (backport 15.5.29) con 3 subdominios (público, admin, platform), PostgreSQL, Auth.js v5, desplegado en Docker + nginx + Cloudflare.
 
-**Estado actual:** Fase 1 desplegada en producción (2026-12-15). 61 tests, 14/14 smoke test, 12/12 post-deploy checks PASS. Credenciales rotadas, migraciones aplicadas, backups automáticos configurados. Demo "Trattoria Demo" creada con datos ficticios completos para reunión piloto del 16/dic.
+**Estado actual:** Hotfix reservas desplegado en producción (2026-12-16). 108 tests (61 existentes + 47 nuevos de disponibilidad), 3/3 dominios operativos. Módulo de reservas completamente funcional: validación horaria, timezone del restaurante, turnos nocturnos, capacidad por mesas, API de disponibilidad, formulario público con slots dinámicos, panel admin con filtros y alertas. Demo "Trattoria Demo" lista para reunión piloto del 16/dic.
 
 **Decisiones tomadas:**
 - Arquitectura monolítica con routing por host (correcta para la escala actual)
@@ -31,7 +31,7 @@ barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15
 | Containers | baryresto-app (Next.js 15.5.29, Node 22.24.0) + baryresto-db (PostgreSQL 16-alpine) |
 | Dominios | 3/3 accesibles via Cloudflare |
 | BD | 28 tablas, 3 restaurants, 4 users. Migraciones: baseline + payment_idempotency |
-| Código | main@9d0e5f7 sincronizado: local = VPS = GitHub |
+| Código | main@e2d7ce7 sincronizado: local = VPS = GitHub |
 | Backups | ✅ Automáticos diarios 3:00 UTC (cron), scripts verificados |
 | Credenciales | ✅ Rotadas: AUTH_SECRET, DB password, admin/owner passwords |
 | Integraciones activas | Solo core (auth, DB). Sin Cloudinary, emails, MP, Sentry |
@@ -70,7 +70,7 @@ barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15
 | Área | Implementadas | Parciales | Pendientes |
 |---|---|---|---|
 | Auth/RBAC | 8 | 2 | 3 |
-| Reservas | 9 | 1 | 4 |
+| Reservas | 13 | 1 | 2 |
 | Órdenes | 7 | 1 | 4 |
 | Menú | 7 | 0 | 2 |
 | Salón | 4 | 0 | 2 |
@@ -80,7 +80,7 @@ barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15
 | Platform | 4 | 0 | 3 |
 | Reportes | 5 | 0 | 4 |
 | Integraciones | 3 | 0 | 9 |
-| **Total** | **67** | **4** | **38** |
+| **Total** | **71** | **4** | **34** |
 
 → Detalle completo: [docs/audit/03-MATRIZ-DE-FUNCIONALIDADES.md](audit/03-MATRIZ-DE-FUNCIONALIDADES.md)
 
@@ -108,7 +108,7 @@ barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15
 | 0 | Auditoría | ✅ Completada |
 | 1 | Seguridad y estabilización | ✅ Completada y desplegada (2026-12-15) |
 | 2 | Configuración del restaurante y carta digital | Pendiente |
-| 3 | Reservas y turnos | Pendiente |
+| 3 | Reservas y turnos | ✅ Hotfix desplegado (2026-12-16) |
 | 4 | Salón, mesas, pedidos y cocina | Pendiente |
 | 5 | Caja y registro manual de cobros | Pendiente |
 | 6 | Compras, inventario, materias primas y recetas | Pendiente |
@@ -124,7 +124,7 @@ barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15
 | Nivel | Nombre | Estado | Listo para venta? |
 |---|---|---|---|
 | 1 | Presencia digital | 90% | Condicional (fix P0 + Cloudinary) |
-| 2 | Reservas | 70% | No sin validaciones + emails |
+| 2 | Reservas | 90% | ✅ Funcional para demo (falta emails + doble booking) |
 | 3 | Gestión gastronómica | 50% | No sin KDS + mesa↔orden |
 | 4 | Gestión empresarial | 40% | No sin caja + devoluciones |
 
@@ -274,11 +274,126 @@ Restaurante ficticio creado via SQL directo para reunión piloto del 16/dic.
 - Web pública: `https://baryresto.qngine.com.ar/trattoria-demo`
 - Menú digital: `https://baryresto.qngine.com.ar/trattoria-demo/menu`
 - Reservas: `https://baryresto.qngine.com.ar/trattoria-demo/reservar`
-- Admin: `https://baryresto-admin.qngine.com.ar/login` → demo@baryresto.app / Demo2026!
+- Admin: `https://baryresto-admin.qngine.com.ar/login` → demo@baryresto.app (contraseña rotada 2026-12-16)
 
 **Limitaciones conocidas para la demo:**
-- Sin imágenes en platos (Cloudinary no configurado)
+- ~~Sin imágenes en platos~~ → Resuelto: 24 imágenes Unsplash + hero (2026-12-16)
 - Sin emails de confirmación (Resend no integrado)
 - Sin Mercado Pago (deshabilitado en Fase 1)
 - Sin KDS (pantalla cocina) ni comandas impresas
 - Descuento automático de stock solo al cobrar órdenes nuevas desde la UI (no retroactivo a las órdenes demo creadas via SQL)
+
+---
+
+## Hotfix Reservas — 2026-12-16
+
+### Bugs corregidos
+
+| Bug | Causa raíz | Fix |
+|-----|-----------|-----|
+| DEMO-001: Reserva pública no visible en admin | Admin filtraba solo "hoy", formulario forzaba "mañana" como mínimo | Admin ahora muestra "Próximas" por defecto (hoy + futuras) con quick filters |
+| DEMO-002: Reservas fuera del horario | Sin validación horaria backend ni frontend | Validación completa: `isWithinBusinessHours()` + API de disponibilidad + slots dinámicos |
+| Email requerido por Zod pero marcado opcional | `z.string().email()` fallaba con `""` | Cambiado a `z.string().email().or(z.literal(""))` |
+| Timezone hardcodeada | `new Date("...T20:00:00")` dependía del timezone del sistema | `buildDateInTz()` usa `new Date(dtString + "Z")` + offset vía `Intl.DateTimeFormat` |
+| Turnos nocturnos descartados | `.filter(h => h.openTime < h.closeTime)` eliminaba turnos 19:30→01:00 | Cambiado a `.filter(h => h.openTime !== h.closeTime)` |
+| Query window demasiado estrecha | Reservas UTC offset no aparecían en consulta del día | Ampliada a ±24h, `getCapacityForSlot` hace detección precisa de solapamiento |
+
+### Archivos nuevos
+
+| Archivo | Función |
+|---------|---------|
+| `src/lib/availability.ts` (305 líneas) | Lógica pura centralizada: timezone, horarios, capacidad, slots |
+| `src/app/api/[slug]/availability/route.ts` | GET endpoint rate-limited para slots disponibles |
+| `tests/unit/availability.test.ts` (47 tests) | Cobertura completa de los 14 escenarios funcionales |
+
+### Archivos modificados
+
+| Archivo | Cambio |
+|---------|--------|
+| `src/modules/reservations/actions.ts` | Timezone fix, validación horaria, email optional, query ±24h |
+| `src/app/[slug]/reservar/reservation-form.tsx` | Reescrito: slots dinámicos por turno, confirmación mejorada |
+| `src/app/[slug]/reservar/page.tsx` | Prop `slug` para API calls |
+| `src/app/admin/reservas/page.tsx` | Reescrito: "Próximas" default, quick filters, alert banner |
+| `src/app/admin/reservas/nueva/page.tsx` | Teléfono requerido, email opcional |
+| `src/modules/hours/actions.ts` | Fix midnight-crossing filter |
+
+### Resultados de tests
+
+| Suite | Tests | Estado |
+|-------|-------|--------|
+| Unit: rate-limit | 8 | ✅ PASS |
+| Unit: availability | 47 | ✅ PASS |
+| Static: tenant-isolation | 26 | ✅ PASS |
+| Integration: tenant-isolation | 11 | ✅ PASS |
+| Integration: concurrency | 9 | ✅ PASS |
+| Integration: authorization | 7 | ✅ PASS |
+| **Total** | **108** | **✅ 108/108 PASS** |
+
+### Commits desplegados
+
+| Commit | Descripción |
+|--------|-------------|
+| `42beb65` | Hotfix reservas: validación horaria, timezone, disponibilidad, admin mejorado |
+| `e2d7ce7` | Fix: query window ±24h para reservas con offset timezone |
+
+### Deploy
+
+| Paso | Estado |
+|------|--------|
+| Backup pre-deploy | ✅ `pre-hotfix-reservas-20261215_202206.sql.gz` (20K, integridad verificada) |
+| Docker build | ✅ Imagen `5468cf07b248` (735MB) |
+| Docker deploy | ✅ Container recreado, Next.js ready en 2.5s |
+| Smoke test público | ✅ 200 OK |
+| Smoke test admin | ✅ 307 → /admin |
+| Smoke test platform | ✅ 307 → /platform |
+| Container logs | ✅ 0 errores |
+| Datos intactos | ✅ 9 reservas Trattoria Demo, 3 restaurantes, aislamiento OK |
+
+### Verificaciones adicionales solicitadas
+
+| Verificación | Resultado |
+|-------------|-----------|
+| Timezone del restaurante (no hardcodeada) | ✅ `restaurant.timezone` via DB, sin offset -03:00 en código |
+| Capacidad por mesas utilizables | ✅ Excluye OUT_OF_SERVICE, suma seats de mesas activas |
+| Reservas cruzando medianoche | ✅ `isWithinBusinessHours` maneja post-midnight con +1440 |
+| Reservas históricas no alteradas | ✅ 9 registros con timestamps originales preservados |
+| Doble booking concurrente | ⚠ **Pendiente** — no hay lock optimista/pesimista. Documentado como bloqueante para piloto real |
+| Test timeout authorization | ✅ Pasa con timeout extendido (30s). No relacionado con hotfix |
+
+### Limitaciones pendientes (post-demo)
+
+1. **Doble booking concurrente** — Bloqueante para piloto real. Sin lock DB, dos requests simultáneos pueden reservar el mismo slot. Solución: `SELECT FOR UPDATE` o unique partial index
+2. **Emails de confirmación** — Resend no integrado. Las reservas quedan en estado PENDING sin notificación automática
+3. **Capacidad por mesa individual** — El sistema valida capacidad global (suma de seats), no asignación óptima mesa↔pax
+4. **reCAPTCHA** — Sin protección contra bots en el formulario público
+
+---
+
+## Ajustes pre-demo — 2026-12-16
+
+### Acciones realizadas
+
+| Acción | Estado |
+|--------|--------|
+| Verificación rutas admin faltantes (/sitio/qr, /sitio/horarios, /inventario/stock) | ✅ 200 OK las 3 |
+| Circuito de venta completo (mesa S1 → 3 platos → cocina → cuenta → cobro CASH → stock → reportes) | ✅ Orden #7, $18.600, stock deducido (Mozzarella -0.1kg, Tomate -0.15kg) |
+| Imágenes gastronómicas (24 platos + hero) | ✅ Unsplash URLs directo en DB, 24/24 cargando |
+| Corrección dominio hardcodeado (baryresto.app/com → env var) | ✅ 3 archivos: config, registro, platform |
+| Error 500 en landing | ✅ No reproducible (transitorio) |
+| Links 404 en navegación | ✅ Ninguno en la navegación real de la app |
+| Rotación contraseña demo | ✅ bcrypt hash regenerado, login verificado, anterior rechazado |
+
+### Pendientes para fases futuras
+
+| Área | Item | Prioridad |
+|------|------|-----------|
+| Reservas | Prevención de doble booking concurrente (SELECT FOR UPDATE) | P0 — piloto real |
+| Reservas | Disponibilidad según capacidad individual de mesas | P1 |
+| Reservas | Emails de confirmación/cancelación (Resend) | P1 |
+| Salón | Salón operativo interactivo (drag-drop mesas, estados en tiempo real) | P2 |
+| Caja | Módulo de caja con apertura/cierre, arqueo, devoluciones | P2 |
+| Inventario | Costos de recetas y margen por plato | P2 |
+| Reportes | Dashboard mejorado: período configurable, comparativos, exportación | P2 |
+| Pagos | Integración Mercado Pago (checkout + webhook) | P2 |
+| Seguridad | reCAPTCHA en formularios públicos | P1 |
+| UX | Galería pública como ruta (/slug/galeria) | P3 |

@@ -127,7 +127,7 @@ export default async function NewRestaurantPage() {
           label="Slug (URL)"
           required
           placeholder="parrilla-bary"
-          hint="se usará en baryresto.app/{slug}"
+          hint={`se usará en ${process.env.APP_BASE_URL?.replace(/^https?:\/\//, "") ?? "baryresto.qngine.com.ar"}/{slug}`}
         />
         <div className="grid grid-cols-2 gap-4">
           <Field name="phone" label="Teléfono" placeholder="+54 11 1234-5678" />

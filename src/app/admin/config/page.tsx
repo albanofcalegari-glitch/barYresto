@@ -41,7 +41,7 @@ export default async function ConfigPage() {
               pattern="[a-z0-9][a-z0-9\-]*[a-z0-9]"
               className="input font-mono"
             />
-            <p className="text-xs text-th-text-muted mt-1">baryresto.app/<strong>{restaurant.slug}</strong></p>
+            <p className="text-xs text-th-text-muted mt-1">{process.env.APP_BASE_URL?.replace(/^https?:\/\//, "") ?? "baryresto.qngine.com.ar"}/{restaurant.slug}</p>
           </div>
         </div>
 

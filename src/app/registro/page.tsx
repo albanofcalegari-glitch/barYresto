@@ -87,7 +87,7 @@ export default function RegistroPage() {
               </label>
               <div className="flex items-stretch">
                 <span className="inline-flex items-center text-xs text-th-text-muted bg-surface-elevated border border-th-border border-r-0 rounded-l-lg px-3 whitespace-nowrap">
-                  baryresto.com/
+                  baryresto.qngine.com.ar/
                 </span>
                 <input
                   id="slug"
