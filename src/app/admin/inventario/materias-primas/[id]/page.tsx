@@ -68,7 +68,7 @@ export default async function EditMateriaPage({
           </div>
           <div>
             <label className="label">Costo por unidad ($)</label>
-            <input name="costPerUnit" type="number" step="0.01" min="0" defaultValue={material.costPerUnit} className="input" />
+            <input name="costPerUnit" type="number" step="0.01" min="0" defaultValue={Number(material.costPerUnit)} className="input" />
           </div>
         </div>
 
@@ -85,12 +85,12 @@ export default async function EditMateriaPage({
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className="label">Punto de reposición</label>
-            <input name="reorderPoint" type="number" step="0.01" min="0" defaultValue={material.reorderPoint} className="input" />
+            <input name="reorderPoint" type="number" step="0.01" min="0" defaultValue={Number(material.reorderPoint)} className="input" />
             <p className="text-xs text-th-text-muted mt-1">Alerta amarilla</p>
           </div>
           <div>
             <label className="label">Punto crítico</label>
-            <input name="criticalPoint" type="number" step="0.01" min="0" defaultValue={material.criticalPoint} className="input" />
+            <input name="criticalPoint" type="number" step="0.01" min="0" defaultValue={Number(material.criticalPoint)} className="input" />
             <p className="text-xs text-th-text-muted mt-1">Alerta roja</p>
           </div>
         </div>

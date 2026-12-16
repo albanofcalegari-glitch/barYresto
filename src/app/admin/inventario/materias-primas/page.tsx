@@ -15,6 +15,11 @@ const UNIT_LABELS: Record<string, string> = {
   UNIT: "u",
 };
 
+function n(val: unknown): number {
+  if (typeof val === "number") return val;
+  return Number(val);
+}
+
 export default async function MateriasPrimasPage() {
   await requirePermission("inventory.view");
   const { restaurant } = await requireCurrentRestaurant();
@@ -63,8 +68,12 @@ export default async function MateriasPrimasPage() {
             </thead>
             <tbody className="divide-y divide-th-border">
               {materials.map((m) => {
-                const isCritical = m.currentStock <= m.criticalPoint && m.criticalPoint > 0;
-                const isLow = !isCritical && m.currentStock <= m.reorderPoint && m.reorderPoint > 0;
+                const stock = n(m.currentStock);
+                const reorder = n(m.reorderPoint);
+                const critical = n(m.criticalPoint);
+                const cost = n(m.costPerUnit);
+                const isCritical = stock <= critical && critical > 0;
+                const isLow = !isCritical && stock <= reorder && reorder > 0;
                 return (
                   <tr key={m.id} className="hover:bg-surface-elevated">
                     <td className="px-4 py-3 font-medium">
@@ -84,14 +93,14 @@ export default async function MateriasPrimasPage() {
                               : ""
                         }
                       >
-                        {m.currentStock}
+                        {stock}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-right text-th-text-muted">{m.reorderPoint}</td>
-                    <td className="px-4 py-3 text-right text-th-text-muted">{m.criticalPoint}</td>
+                    <td className="px-4 py-3 text-right text-th-text-muted">{reorder}</td>
+                    <td className="px-4 py-3 text-right text-th-text-muted">{critical}</td>
                     <td className="px-4 py-3 text-th-text-muted">{m.supplier?.name ?? "—"}</td>
                     <td className="px-4 py-3 text-right text-th-text-muted">
-                      ${m.costPerUnit.toFixed(2)}
+                      ${cost.toFixed(2)}
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex gap-2 justify-end">

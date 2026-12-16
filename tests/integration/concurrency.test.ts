@@ -305,7 +305,7 @@ describe("Atomicity — stock deduction", () => {
 
     // Verify stock was deducted exactly once
     const updated = await prisma.rawMaterial.findUnique({ where: { id: raw.id } });
-    expect(updated!.currentStock).toBeCloseTo(99.4, 1);
+    expect(Number(updated!.currentStock)).toBeCloseTo(99.4, 1);
   });
 });
 
@@ -344,7 +344,7 @@ describe("Canceled order does not deduct stock", () => {
 
     // Stock unchanged
     const updated = await prisma.rawMaterial.findUnique({ where: { id: raw.id } });
-    expect(updated!.currentStock).toBe(50);
+    expect(Number(updated!.currentStock)).toBe(50);
   });
 });
 

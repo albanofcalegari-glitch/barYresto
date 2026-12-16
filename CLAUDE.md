@@ -91,11 +91,13 @@
 ## Testing
 - Framework: Vitest (`pnpm test`)
 - Tests unitarios: `tests/unit/rate-limit.test.ts` (8 tests)
+- Tests unitarios: `tests/unit/availability.test.ts` (47 tests)
 - Tests estáticos de seguridad: `tests/security/tenant-isolation.test.ts` (26 tests)
 - Tests de integración (PostgreSQL real): `tests/integration/tenant-isolation.test.ts` (11 tests)
 - Tests de concurrencia y pagos (PostgreSQL real): `tests/integration/concurrency.test.ts` (9 tests)
 - Tests de autorización (PostgreSQL real): `tests/integration/authorization.test.ts` (7 tests)
-- Total: 61 tests
+- Tests de integridad inventario (PostgreSQL real): `tests/integration/inventory-phase1.test.ts` (7 tests)
+- Total: 115 tests (81 unit/static + 34 integration)
 - Re-runnable: todos los tests pueden ejecutarse múltiples veces sin limpiar la DB
 - Infra de test: `docker-compose.test.yml` (PostgreSQL 16-alpine en puerto 5499)
 - Config test DB: `.env.test` (127.0.0.1:5499, NO usar localhost por IPv6)

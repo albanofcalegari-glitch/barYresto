@@ -80,7 +80,7 @@ export default async function RecetaDetailPage({
               {menuItem.recipe.map((r) => (
                 <tr key={r.id} className="hover:bg-surface-elevated">
                   <td className="px-4 py-3 font-medium">{r.rawMaterial.name}</td>
-                  <td className="px-4 py-3">{r.quantity}</td>
+                  <td className="px-4 py-3">{Number(r.quantity)}</td>
                   <td className="px-4 py-3 text-th-text-muted">
                     {UNIT_LABELS[r.rawMaterial.unit]}
                   </td>

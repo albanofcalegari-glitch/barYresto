@@ -6,7 +6,6 @@ import { prisma } from "@/db/client";
 import { assertPermission } from "@/lib/rbac";
 import { requireCurrentRestaurant } from "@/lib/tenant";
 import type { PaymentMethod } from "@prisma/client";
-import { deductStockForOrder } from "@/modules/inventory/actions";
 import { executePaymentTransaction } from "./payment-core";
 
 const ALLOWED_MANUAL_METHODS = ["CASH", "CARD_MANUAL", "TRANSFER"] as const;
@@ -230,12 +229,6 @@ export async function registerPayment(formData: FormData) {
     tipCents: parsed.tipCents,
     createdBy: session.user.id,
   });
-
-  try {
-    await deductStockForOrder(parsed.orderId, restaurant.id);
-  } catch {
-    // best-effort: deductStockForOrder has its own idempotency guard
-  }
 
   revalidatePath("/admin/ordenes");
 }

@@ -1,6 +1,6 @@
 # barYResto — Estado del Proyecto
 
-**Última actualización:** 2026-12-16 (hotfix reservas desplegado)
+**Última actualización:** 2026-12-16 (Phase 1 inventario completo + propuesta Fase 2)
 **Último commit:** e2d7ce7 (2026-12-15) — hotfix reservas, desplegado en producción
 **Branch activo:** `main` (producción sincronizada)
 **Repo:** https://github.com/albanofcalegari-glitch/barYresto.git
@@ -11,7 +11,7 @@
 
 barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15 (backport 15.5.29) con 3 subdominios (público, admin, platform), PostgreSQL, Auth.js v5, desplegado en Docker + nginx + Cloudflare.
 
-**Estado actual:** Hotfix reservas desplegado en producción (2026-12-16). 108 tests (61 existentes + 47 nuevos de disponibilidad), 3/3 dominios operativos. Módulo de reservas completamente funcional: validación horaria, timezone del restaurante, turnos nocturnos, capacidad por mesas, API de disponibilidad, formulario público con slots dinámicos, panel admin con filtros y alertas. Demo "Trattoria Demo" lista para reunión piloto del 16/dic.
+**Estado actual:** Phase 1 Inventario completado en branch `feature/inventory-phase1-integrity` (2026-12-16). Deducción atómica de stock dentro de transacción de pago, migración Float→Decimal, snapshots de costos, órdenes de compra con WAC, reversión auditable. 81 unit/static tests PASS, TypeScript limpio. Propuesta de Fase 2 (salón + comandas + precuentas + control económico) presentada, pendiente aprobación. Hotfix reservas desplegado en producción. Demo "Trattoria Demo" funcional.
 
 **Decisiones tomadas:**
 - Arquitectura monolítica con routing por host (correcta para la escala actual)
@@ -30,7 +30,7 @@ barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15
 | VPS | 31.97.167.30, 8GB RAM, 96GB disco |
 | Containers | baryresto-app (Next.js 15.5.29, Node 22.24.0) + baryresto-db (PostgreSQL 16-alpine) |
 | Dominios | 3/3 accesibles via Cloudflare |
-| BD | 28 tablas, 3 restaurants, 4 users. Migraciones: baseline + payment_idempotency |
+| BD | 31 tablas (28 + OrderStockSnapshot, PurchaseOrder, PurchaseOrderItem), 3 restaurants, 4 users. Migraciones: baseline + payment_idempotency |
 | Código | main@e2d7ce7 sincronizado: local = VPS = GitHub |
 | Backups | ✅ Automáticos diarios 3:00 UTC (cron), scripts verificados |
 | Credenciales | ✅ Rotadas: AUTH_SECRET, DB password, admin/owner passwords |
@@ -106,14 +106,15 @@ barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15
 | Fase | Nombre | Estado |
 |------|--------|--------|
 | 0 | Auditoría | ✅ Completada |
-| 1 | Seguridad y estabilización | ✅ Completada y desplegada (2026-12-15) |
-| 2 | Configuración del restaurante y carta digital | Pendiente |
-| 3 | Reservas y turnos | ✅ Hotfix desplegado (2026-12-16) |
-| 4 | Salón, mesas, pedidos y cocina | Pendiente |
-| 5 | Caja y registro manual de cobros | Pendiente |
-| 6 | Compras, inventario, materias primas y recetas | Pendiente |
-| 7 | Dashboard y reportes | Pendiente |
-| 8 | Pruebas integrales, despliegue y piloto | Pendiente |
+| 1.1 | Seguridad y estabilización | ✅ Completada y desplegada (2026-12-15) |
+| 1.2 | Hotfix reservas y turnos | ✅ Desplegado (2026-12-16) |
+| 1.3 | Inventario Phase 1 — integridad | ✅ Código completo, pendiente merge |
+| 2A | Salón: mesas + comandas | Propuesta presentada, pendiente aprobación |
+| 2B | Precuenta + pagos + impagas | Propuesta presentada, pendiente aprobación |
+| 2C | Control económico | Propuesta presentada, pendiente aprobación |
+| 2D | UI salón integrada | Propuesta presentada, pendiente aprobación |
+| 3 | Reservas: doble booking + emails | Pendiente |
+| 4 | Configuración avanzada + integraciones | Pendiente |
 
 → Detalle completo: [docs/ROADMAP-PILOTO.md](ROADMAP-PILOTO.md)
 
@@ -164,9 +165,10 @@ barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15
 
 ## Pendientes inmediatos
 
-1. **Configurar Cloudinary** en producción (habilita upload de fotos)
-2. **Implementar emails** (Resend) para confirmación de reservas
-3. **Iniciar Fase 2** según feedback de reunión piloto del 16/dic
+1. **Commitear y mergear Phase 1 Inventario** — branch `feature/inventory-phase1-integrity` listo
+2. **Aprobar propuesta Fase 2** — salón, comandas, precuentas, control económico
+3. **Configurar Cloudinary** en producción (habilita upload de fotos)
+4. **Implementar emails** (Resend) para confirmación de reservas
 
 ---
 
@@ -390,10 +392,133 @@ Restaurante ficticio creado via SQL directo para reunión piloto del 16/dic.
 | Reservas | Prevención de doble booking concurrente (SELECT FOR UPDATE) | P0 — piloto real |
 | Reservas | Disponibilidad según capacidad individual de mesas | P1 |
 | Reservas | Emails de confirmación/cancelación (Resend) | P1 |
-| Salón | Salón operativo interactivo (drag-drop mesas, estados en tiempo real) | P2 |
-| Caja | Módulo de caja con apertura/cierre, arqueo, devoluciones | P2 |
-| Inventario | Costos de recetas y margen por plato | P2 |
-| Reportes | Dashboard mejorado: período configurable, comparativos, exportación | P2 |
-| Pagos | Integración Mercado Pago (checkout + webhook) | P2 |
 | Seguridad | reCAPTCHA en formularios públicos | P1 |
 | UX | Galería pública como ruta (/slug/galeria) | P3 |
+
+---
+
+## Phase 1 Inventario — Integridad (2026-12-16)
+
+**Branch:** `feature/inventory-phase1-integrity`
+**Estado:** Verificado (115/115 tests PASS), commiteado, pendiente merge y deploy
+**Documentación:** [docs/implementation/FASE-01-INVENTARIO.md](implementation/FASE-01-INVENTARIO.md)
+
+### Cambios implementados
+
+| Área | Cambio | Detalle |
+|------|--------|---------|
+| Schema | Float → Decimal | currentStock, reorderPoint, criticalPoint, costPerUnit, quantity — todos `@db.Decimal(12,4)` |
+| Schema | Modelos nuevos | OrderStockSnapshot, PurchaseOrder, PurchaseOrderItem |
+| Schema | Campos nuevos | previousStock, newStock, costPerUnitSnapshot en StockMovement; isActive en RawMaterial; requiresStock en MenuItem; unit? en RecipeIngredient |
+| Schema | Enum nuevo | MovementType.REVERSAL, PurchaseOrderStatus (DRAFT/RECEIVED/CANCELED) |
+| Deducción stock | Atomicidad | Stock se deduce DENTRO de la transacción de pago (no best-effort) |
+| Deducción stock | Snapshots | OrderStockSnapshot registra exactamente qué se dedujo por orden |
+| Deducción stock | Audit trail | previousStock, newStock, costPerUnitSnapshot en cada StockMovement |
+| Deducción stock | Guard | Idempotencia con check restaurantId + orderId |
+| Deducción stock | requiresStock | Items con requiresStock=false no deducen stock |
+| Conversión | Unidades | KG↔G (×1000), LT↔ML (×1000) con validación de compatibilidad |
+| Compras | PurchaseOrder | Creación, recepción con WAC, cancelación |
+| Reversión | REVERSAL | reverseStockForOrder() lee de OrderStockSnapshot, no de receta |
+| UI | 6 páginas | Compatibilidad Decimal en stock, materias primas, recetas, inventario dashboard |
+
+### Archivos nuevos
+
+| Archivo | Función |
+|---------|---------|
+| `src/lib/stock-units.ts` | Conversión de unidades (areUnitsCompatible, convertUnit, toBaseUnit) |
+| `src/modules/inventory/purchase-actions.ts` | CRUD de órdenes de compra con WAC |
+| `tests/integration/inventory-phase1.test.ts` | 7 tests de integridad de inventario |
+
+### Archivos modificados
+
+| Archivo | Cambio |
+|---------|--------|
+| `prisma/schema.prisma` | Decimal migration + 3 modelos nuevos + campos + enums |
+| `src/modules/inventory/actions.ts` | deductStockForOrder refactorizado, registerStockEntry con audit trail, reverseStockForOrder nuevo |
+| `src/modules/orders/payment-core.ts` | Stock deduction integrado en transacción de pago |
+| `src/modules/orders/actions.ts` | Removido try/catch best-effort de stock post-pago |
+| `src/app/admin/inventario/stock/page.tsx` | Decimal + REVERSAL label |
+| `src/app/admin/inventario/materias-primas/page.tsx` | Decimal |
+| `src/app/admin/inventario/materias-primas/[id]/page.tsx` | Decimal (Number() en defaultValue) |
+| `src/app/admin/inventario/page.tsx` | Decimal en raw SQL |
+| `src/app/admin/inventario/recetas/page.tsx` | Decimal |
+| `src/app/admin/inventario/recetas/[menuItemId]/page.tsx` | Decimal |
+| `tests/integration/concurrency.test.ts` | Assertions actualizadas para Decimal |
+
+### Tests
+
+| Suite | Tests | Estado |
+|-------|-------|--------|
+| Unit: rate-limit | 8 | ✅ PASS |
+| Unit: availability | 47 | ✅ PASS |
+| Static: tenant-isolation | 26 | ✅ PASS |
+| **Total unit/static** | **81** | **✅ 81/81 PASS** |
+| Integration: inventory-phase1 | 7 | ✅ PASS |
+| Integration: concurrency | 9 | ✅ PASS |
+| Integration: tenant-isolation | 11 | ✅ PASS |
+| Integration: authorization | 7 | ✅ PASS |
+| **Total** | **115** | **✅ 115/115 PASS** |
+| TypeScript compilation | — | ✅ 0 errores |
+| ESLint | — | ✅ 0 errores (1 warning pre-existente) |
+| Next.js build | — | ✅ Compilación OK |
+| Prisma validate + generate | — | ✅ Schema válido, client v5.22.0 |
+
+---
+
+## Fase 2 — Propuesta: Salón, Comandas, Precuentas y Control Económico
+
+**Estado:** Pendiente aprobación del cliente piloto
+**Propuesta completa:** [Artifact](https://claude.ai/artifact/2d9LwmfXAUBkpcoH7gUysj)
+
+### Dos pilares del cliente piloto
+
+1. **Control económico** — materias primas, compras, consumo, costos, ventas, merma, gastos operativos, rentabilidad
+2. **Control operativo** — gestión de mesas, pedidos de mozos, comandas de cocina, precuentas, cobro, cierre de mesa
+
+### Sub-fases propuestas
+
+| Sub-fase | Nombre | Dependencia | Contenido |
+|----------|--------|-------------|-----------|
+| 2A | Mesas + Comandas | Phase 1 | Lifecycle de TableStatus, modelo Comanda/ComandaItem, print CSS cocina |
+| 2B | Precuenta + Pagos + Impagas | 2A | Modelo Precuenta, pagos parciales/combinados, descuentos/recargos, estado UNPAID |
+| 2C | Control económico | Phase 1 | Costo de receta, food cost %, margen bruto, dashboard rentabilidad |
+| 2D | UI salón integrada | 2A + 2B | Mapa visual de mesas, panel de acciones por mesa, mobile-first |
+
+### Modelos nuevos propuestos
+
+- **Comanda** — ticket de cocina por cada "fire", número secuencial por día
+- **ComandaItem** — ítems de cada comanda con snapshot
+- **Precuenta** — snapshot de cuenta pre-cobro con subtotal, descuento, recargo, total
+
+### Exclusiones explícitas
+
+- Módulo de caja (apertura/cierre, arqueo)
+- KDS (pantalla cocina dedicada)
+- Mercado Pago
+- Membresías y planes
+- Facturación electrónica ARCA
+- División de cuenta por comensal
+- Rediseño visual general
+
+### Reglas de negocio clave
+
+1. Diferenciar costo de reposición actual, costo histórico de venta y costo de inventario
+2. No recalcular costos históricos cuando cambia el precio de una materia prima
+3. No presentar como rentabilidad real un cálculo basado exclusivamente en el costo de ingredientes (etiquetar "margen bruto de ingredientes")
+
+---
+
+## Roadmap actualizado (post-piloto)
+
+| Fase | Nombre | Estado |
+|------|--------|--------|
+| 0 | Auditoría | ✅ Completada |
+| 1.1 | Seguridad y estabilización | ✅ Completada y desplegada |
+| 1.2 | Hotfix reservas | ✅ Desplegado (2026-12-16) |
+| 1.3 | Inventario Phase 1 — integridad | ✅ Código completo, pendiente merge |
+| 2A | Salón: mesas + comandas | Pendiente aprobación |
+| 2B | Precuenta + pagos + impagas | Pendiente aprobación |
+| 2C | Control económico | Pendiente aprobación (paralelo con 2A) |
+| 2D | UI salón integrada | Pendiente aprobación |
+| 3 | Reservas: doble booking + emails | Pendiente |
+| 4 | Configuración avanzada + integraciones | Pendiente |

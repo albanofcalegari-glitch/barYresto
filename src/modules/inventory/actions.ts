@@ -5,7 +5,9 @@ import { z } from "zod";
 import { prisma } from "@/db/client";
 import { assertPermission } from "@/lib/rbac";
 import { requireCurrentRestaurant } from "@/lib/tenant";
+import { toBaseUnit, areUnitsCompatible } from "@/lib/stock-units";
 import type { StockUnit } from "@prisma/client";
+import { Decimal } from "@prisma/client/runtime/library";
 
 // =============================================================================
 // SCHEMAS
@@ -277,7 +279,10 @@ export async function registerStockEntry(formData: FormData) {
   });
   if (!material) throw new Error("Materia prima no encontrada");
 
-  const delta = parsed.type === "WASTE" ? -parsed.quantity : parsed.quantity;
+  const qty = new Decimal(parsed.quantity);
+  const previousStock = material.currentStock as unknown as Decimal;
+  const delta = parsed.type === "WASTE" ? qty.negated() : qty;
+  const newStock = previousStock.add(delta);
 
   await prisma.$transaction([
     prisma.stockMovement.create({
@@ -285,14 +290,17 @@ export async function registerStockEntry(formData: FormData) {
         restaurantId: restaurant.id,
         rawMaterialId: parsed.rawMaterialId,
         type: parsed.type,
-        quantity: parsed.quantity,
+        quantity: qty,
+        previousStock,
+        newStock,
+        costPerUnitSnapshot: material.costPerUnit,
         reason: parsed.reason || null,
         createdBy: session.user.id,
       },
     }),
     prisma.rawMaterial.update({
       where: { id: parsed.rawMaterialId },
-      data: { currentStock: { increment: delta } },
+      data: { currentStock: newStock },
     }),
   ]);
 
@@ -300,52 +308,172 @@ export async function registerStockEntry(formData: FormData) {
 }
 
 // =============================================================================
-// STOCK DEDUCTION (called when order is closed)
+// STOCK DEDUCTION (called atomically within payment transaction)
 // =============================================================================
 
-export async function deductStockForOrder(orderId: string, restaurantId: string) {
+type DeductionEntry = {
+  rawMaterialId: string;
+  menuItemId: string;
+  quantity: Decimal;
+  unit: StockUnit;
+  costPerUnit: Decimal;
+  currentStock: Decimal;
+};
+
+export async function deductStockForOrder(
+  orderId: string,
+  restaurantId: string,
+  userId?: string,
+) {
   const existing = await prisma.stockMovement.findFirst({
-    where: { orderId, type: "SALE" },
+    where: { orderId, restaurantId, type: "SALE" },
   });
   if (existing) return;
 
   const orderItems = await prisma.orderItem.findMany({
     where: { orderId, status: { not: "CANCELED" } },
-    select: { itemId: true, quantity: true },
+    include: {
+      item: {
+        select: {
+          id: true,
+          requiresStock: true,
+          recipe: {
+            include: { rawMaterial: { select: { id: true, unit: true, currentStock: true, costPerUnit: true } } },
+          },
+        },
+      },
+    },
   });
 
-  const deductions: { rawMaterialId: string; quantity: number }[] = [];
+  const deductions: DeductionEntry[] = [];
 
   for (const oi of orderItems) {
-    const recipe = await prisma.recipeIngredient.findMany({
-      where: { menuItemId: oi.itemId },
-      select: { rawMaterialId: true, quantity: true },
-    });
-    for (const ingredient of recipe) {
+    if (!oi.item.requiresStock) continue;
+    for (const ingredient of oi.item.recipe) {
+      const recipeUnit = ingredient.unit ?? ingredient.rawMaterial.unit;
+      const materialUnit = ingredient.rawMaterial.unit;
+      const recipeQty = ingredient.quantity as unknown as Decimal;
+      const totalQty = recipeQty.mul(oi.quantity);
+      const qtyInMaterialUnit = areUnitsCompatible(recipeUnit, materialUnit)
+        ? toBaseUnit(totalQty, recipeUnit, materialUnit)
+        : totalQty;
+
       deductions.push({
         rawMaterialId: ingredient.rawMaterialId,
-        quantity: ingredient.quantity * oi.quantity,
+        menuItemId: oi.item.id,
+        quantity: qtyInMaterialUnit,
+        unit: materialUnit,
+        costPerUnit: ingredient.rawMaterial.costPerUnit as unknown as Decimal,
+        currentStock: ingredient.rawMaterial.currentStock as unknown as Decimal,
       });
     }
   }
 
   if (deductions.length === 0) return;
 
-  await prisma.$transaction(
-    deductions.flatMap((d) => [
-      prisma.stockMovement.create({
+  await prisma.$transaction(async (tx) => {
+    const guard = await tx.stockMovement.findFirst({
+      where: { orderId, restaurantId, type: "SALE" },
+    });
+    if (guard) return;
+
+    for (const d of deductions) {
+      const material = await tx.rawMaterial.findUniqueOrThrow({
+        where: { id: d.rawMaterialId },
+        select: { currentStock: true, costPerUnit: true },
+      });
+
+      const prevStock = material.currentStock as unknown as Decimal;
+      const newStockVal = prevStock.sub(d.quantity);
+
+      await tx.stockMovement.create({
         data: {
           restaurantId,
           rawMaterialId: d.rawMaterialId,
           type: "SALE",
           quantity: d.quantity,
+          previousStock: prevStock,
+          newStock: newStockVal,
+          costPerUnitSnapshot: material.costPerUnit,
           orderId,
+          createdBy: userId ?? null,
         },
-      }),
-      prisma.rawMaterial.update({
+      });
+
+      await tx.rawMaterial.update({
         where: { id: d.rawMaterialId },
-        data: { currentStock: { decrement: d.quantity } },
-      }),
-    ])
-  );
+        data: { currentStock: newStockVal },
+      });
+
+      await tx.orderStockSnapshot.create({
+        data: {
+          orderId,
+          rawMaterialId: d.rawMaterialId,
+          menuItemId: d.menuItemId,
+          quantity: d.quantity,
+          unit: d.unit,
+          costPerUnitSnapshot: material.costPerUnit,
+        },
+      });
+    }
+  });
+}
+
+// =============================================================================
+// STOCK REVERSAL (restore stock from snapshot after cancellation)
+// =============================================================================
+
+export async function reverseStockForOrder(
+  orderId: string,
+  restaurantId: string,
+  userId: string,
+  reason?: string,
+) {
+  const snapshots = await prisma.orderStockSnapshot.findMany({
+    where: { orderId },
+  });
+  if (snapshots.length === 0) return;
+
+  const existingReversal = await prisma.stockMovement.findFirst({
+    where: { orderId, restaurantId, type: "REVERSAL" },
+  });
+  if (existingReversal) return;
+
+  await prisma.$transaction(async (tx) => {
+    const guard = await tx.stockMovement.findFirst({
+      where: { orderId, restaurantId, type: "REVERSAL" },
+    });
+    if (guard) return;
+
+    for (const snap of snapshots) {
+      const material = await tx.rawMaterial.findUniqueOrThrow({
+        where: { id: snap.rawMaterialId },
+        select: { currentStock: true, costPerUnit: true },
+      });
+
+      const prevStock = material.currentStock as unknown as Decimal;
+      const qty = snap.quantity as unknown as Decimal;
+      const newStockVal = prevStock.add(qty);
+
+      await tx.stockMovement.create({
+        data: {
+          restaurantId,
+          rawMaterialId: snap.rawMaterialId,
+          type: "REVERSAL",
+          quantity: qty,
+          previousStock: prevStock,
+          newStock: newStockVal,
+          costPerUnitSnapshot: snap.costPerUnitSnapshot,
+          orderId,
+          reason: reason ?? "Reversión por anulación",
+          createdBy: userId,
+        },
+      });
+
+      await tx.rawMaterial.update({
+        where: { id: snap.rawMaterialId },
+        data: { currentStock: newStockVal },
+      });
+    }
+  });
 }

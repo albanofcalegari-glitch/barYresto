@@ -18,7 +18,7 @@ export default async function InventarioPage() {
   ]);
 
   const lowStock = await prisma.$queryRaw<
-    { id: string; name: string; unit: string; currentStock: number; reorderPoint: number; criticalPoint: number }[]
+    { id: string; name: string; unit: string; currentStock: string; reorderPoint: string; criticalPoint: string }[]
   >`
     SELECT id, name, unit, "currentStock", "reorderPoint", "criticalPoint"
     FROM "RawMaterial"
@@ -54,7 +54,9 @@ export default async function InventarioPage() {
           <h2 className="text-lg font-heading font-semibold mb-3">Alertas de stock</h2>
           <div className="space-y-2">
             {lowStock.map((m) => {
-              const isCritical = m.currentStock <= m.criticalPoint && m.criticalPoint > 0;
+              const stock = Number(m.currentStock);
+              const critical = Number(m.criticalPoint);
+              const isCritical = stock <= critical && critical > 0;
               return (
                 <div
                   key={m.id}
@@ -67,7 +69,7 @@ export default async function InventarioPage() {
                   <div>
                     <span className="font-semibold">{m.name}</span>
                     <span className="text-sm text-th-text-muted ml-2">
-                      {m.currentStock} {m.unit.toLowerCase()}
+                      {stock} {m.unit.toLowerCase()}
                     </span>
                   </div>
                   <div className="flex items-center gap-3">

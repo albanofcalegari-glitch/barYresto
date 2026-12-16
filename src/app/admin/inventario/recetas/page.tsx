@@ -64,7 +64,7 @@ export default async function RecetasPage() {
                     <div className="text-sm text-th-text-muted mt-1">
                       {item.recipe.map((r) => (
                         <span key={r.id} className="inline-block mr-3">
-                          {r.quantity} {UNIT_LABELS[r.rawMaterial.unit]} {r.rawMaterial.name}
+                          {Number(r.quantity)} {UNIT_LABELS[r.rawMaterial.unit]} {r.rawMaterial.name}
                         </span>
                       ))}
                     </div>
