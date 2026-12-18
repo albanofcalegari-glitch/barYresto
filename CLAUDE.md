@@ -62,8 +62,9 @@
 
 ## Modulos
 - Reservas (CRUD, publica por slug, estados, mesas)
-- Ordenes (items, cobro multi-metodo, descuento stock automatico)
-- Salon (zonas + mesas)
+- Ordenes (items, comandas, precuenta, cobro parcial multi-metodo, descuento stock automatico, descuentos/recargos)
+- Salon (zonas + mesas, vista operativa con estados, lifecycle automatico FREE↔OCCUPIED↔CLOSING)
+- Cocina (comandas pendientes, acknowledge, marcar listo)
 - Menu (categorias, platos, variantes, disponibilidad)
 - Clientes (email como clave unica, historial visitas)
 - Inventario (materias primas, proveedores, recetas BOM, stock, alertas)
@@ -91,15 +92,34 @@
 ## Testing
 - Framework: Vitest (`pnpm test`)
 - Tests unitarios: `tests/unit/rate-limit.test.ts` (8 tests)
+- Tests unitarios: `tests/unit/availability.test.ts` (47 tests)
 - Tests estáticos de seguridad: `tests/security/tenant-isolation.test.ts` (26 tests)
 - Tests de integración (PostgreSQL real): `tests/integration/tenant-isolation.test.ts` (11 tests)
-- Tests de concurrencia y pagos (PostgreSQL real): `tests/integration/concurrency.test.ts` (9 tests)
+- Tests de concurrencia y pagos (PostgreSQL real): `tests/integration/concurrency.test.ts` (10 tests)
 - Tests de autorización (PostgreSQL real): `tests/integration/authorization.test.ts` (7 tests)
-- Total: 61 tests
+- Tests de integridad inventario (PostgreSQL real): `tests/integration/inventory-phase1.test.ts` (7 tests)
+- Tests de ciclo de stock (PostgreSQL real): `tests/integration/stock-lifecycle.test.ts` (18 tests)
+- Tests de salon Phase 2A (PostgreSQL real): `tests/integration/phase2a-salon.test.ts` (13 tests)
+- Tests de simulación gastronómica (PostgreSQL real): `tests/integration/gastro-simulation.test.ts` (1 test, 15 pedidos + reconciliación)
+- Total: 147 tests (81 unit/static + 66 integration)
 - Re-runnable: todos los tests pueden ejecutarse múltiples veces sin limpiar la DB
 - Infra de test: `docker-compose.test.yml` (PostgreSQL 16-alpine en puerto 5499)
 - Config test DB: `.env.test` (127.0.0.1:5499, NO usar localhost por IPv6)
-- Nota: La migración `Payment_orderId_approved_unique` debe aplicarse en la DB de test
+- Nota: El indice `Payment_orderId_approved_unique` fue ELIMINADO para soportar pagos parciales
+
+## Auditoría (AuditLog)
+- Helper: `src/lib/audit.ts` — `writeAuditLog()` centralizado
+- Operaciones auditadas: cancelOrder, cancelOrderItem, applyDiscount, applySurcharge, markUnpaid, registerPayment, registerStockEntry, updateRawMaterial, addRecipeIngredient, removeRecipeIngredient, receivePurchaseOrder, cancelPurchaseOrder, site.edit, restaurant.edit
+
+## Trattoria Demo (testing piloto)
+- Seed: `npx tsx prisma/seed-trattoria.ts`
+- Slug: `trattoria-demo`
+- Credenciales: owner/encargado/mozo1/mozo2/cocina @trattoria.test / demo123
+- 10 mesas (7 salón + 3 barra), 3 ocupadas con órdenes activas
+- 16 platos, 17 materias primas, 3 proveedores
+- Stock variado: suficiente/crítico/agotado
+- Historial: ~41 cerradas + 2 impagas + 3 activas, 3 compras, 1 merma
+- Idempotente: re-ejecutar no duplica órdenes
 
 ## Seguridad (Fase 1 aplicada)
 - Rate limiting: `src/lib/rate-limit.ts` — in-memory Map, aplicado en login/registro/reservas/upload

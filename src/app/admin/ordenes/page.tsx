@@ -20,6 +20,7 @@ const STATUS_STYLES: Record<OrderStatus, { label: string; cls: string }> = {
   CLOSING: { label: "Pidió cuenta", cls: "bg-purple-500/10 text-purple-400 border-purple-500/30" },
   CLOSED: { label: "Cerrada", cls: "bg-surface-elevated text-th-text-muted border-th-border" },
   CANCELED: { label: "Cancelada", cls: "bg-red-500/10 text-red-400 border-red-500/30" },
+  UNPAID: { label: "Impaga", cls: "bg-orange-500/10 text-orange-400 border-orange-500/30" },
 };
 
 export default async function OrdenesPage({

@@ -21,16 +21,16 @@ export default async function CobrarPage({
     where: { id, restaurantId: restaurant.id, status: "CLOSING" },
     include: {
       table: { select: { code: true } },
-      items: { orderBy: { createdAt: "asc" } },
+      items: { where: { status: { not: "CANCELED" } }, orderBy: { createdAt: "asc" } },
+      payments: { where: { status: "APPROVED" }, select: { amountCents: true } },
     },
   });
 
   if (!order) notFound();
 
-  const subtotalDisplay = (order.subtotalCents / 100)
-    .toFixed(2)
-    .replace(".", ",")
-    .replace(/,00$/, "");
+  const previouslyPaid = order.payments.reduce((sum, p) => sum + p.amountCents, 0);
+  const remaining = order.totalCents - previouslyPaid;
+  const remainingDisplay = (remaining / 100).toFixed(2).replace(".", ",").replace(/,00$/, "");
 
   async function pay(formData: FormData) {
     "use server";
@@ -62,9 +62,39 @@ export default async function CobrarPage({
             </div>
           ))}
         </div>
-        <div className="flex justify-between font-bold text-lg border-t border-th-border mt-3 pt-3">
-          <span>Subtotal</span>
-          <span>{formatMoney(order.subtotalCents, restaurant.currency)}</span>
+        <div className="border-t border-th-border mt-3 pt-3 space-y-1 text-sm">
+          <div className="flex justify-between">
+            <span className="text-th-text-muted">Subtotal</span>
+            <span>{formatMoney(order.subtotalCents, restaurant.currency)}</span>
+          </div>
+          {order.discountCents > 0 && (
+            <div className="flex justify-between text-green-400">
+              <span>Descuento{order.discountReason ? ` (${order.discountReason})` : ""}</span>
+              <span>-{formatMoney(order.discountCents, restaurant.currency)}</span>
+            </div>
+          )}
+          {order.surchargeCents > 0 && (
+            <div className="flex justify-between text-amber-400">
+              <span>Recargo{order.surchargeReason ? ` (${order.surchargeReason})` : ""}</span>
+              <span>+{formatMoney(order.surchargeCents, restaurant.currency)}</span>
+            </div>
+          )}
+          <div className="flex justify-between font-bold text-lg pt-1">
+            <span>Total</span>
+            <span>{formatMoney(order.totalCents, restaurant.currency)}</span>
+          </div>
+          {previouslyPaid > 0 && (
+            <>
+              <div className="flex justify-between text-th-text-muted">
+                <span>Ya pagado</span>
+                <span>-{formatMoney(previouslyPaid, restaurant.currency)}</span>
+              </div>
+              <div className="flex justify-between font-semibold text-brand-400">
+                <span>Saldo pendiente</span>
+                <span>{formatMoney(remaining, restaurant.currency)}</span>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -85,7 +115,7 @@ export default async function CobrarPage({
           <input
             name="amount"
             required
-            defaultValue={subtotalDisplay}
+            defaultValue={remainingDisplay}
             className="input"
             inputMode="decimal"
           />

@@ -17,8 +17,13 @@ export async function executePaymentTransaction(
     const [order] = await tx.$queryRawUnsafe<Array<{
       id: string;
       subtotalCents: number;
+      discountCents: number;
+      surchargeCents: number;
+      tipCents: number;
+      totalCents: number;
+      tableId: string | null;
     }>>(
-      `SELECT id, "subtotalCents"
+      `SELECT id, "subtotalCents", "discountCents", "surchargeCents", "tipCents", "totalCents", "tableId"
        FROM "Order"
        WHERE id = $1 AND "restaurantId" = $2 AND status = 'CLOSING'
        FOR UPDATE`,
@@ -27,8 +32,16 @@ export async function executePaymentTransaction(
     );
     if (!order) throw new Error("Orden no en estado de cierre");
 
-    if (params.amountCents < order.subtotalCents) {
-      throw new Error("El monto no puede ser inferior al subtotal de la orden");
+    const previousPayments = await tx.payment.aggregate({
+      where: { orderId: params.orderId, status: "APPROVED" },
+      _sum: { amountCents: true },
+    });
+    const previouslyPaid = previousPayments._sum.amountCents ?? 0;
+    const orderTotal = order.totalCents || (order.subtotalCents - order.discountCents + order.surchargeCents + order.tipCents);
+    const remaining = orderTotal - previouslyPaid;
+
+    if (params.amountCents > remaining + 100) {
+      throw new Error("El monto excede el saldo pendiente");
     }
 
     await tx.payment.create({
@@ -44,14 +57,35 @@ export async function executePaymentTransaction(
       },
     });
 
-    await tx.order.update({
-      where: { id: order.id },
-      data: {
-        status: "CLOSED",
-        closedAt: new Date(),
-        tipCents: params.tipCents,
-        totalCents: order.subtotalCents + params.tipCents,
-      },
-    });
+    const totalPaidNow = previouslyPaid + params.amountCents;
+    const isFullyPaid = totalPaidNow >= orderTotal;
+
+    if (isFullyPaid) {
+      await tx.order.update({
+        where: { id: order.id },
+        data: {
+          status: "CLOSED",
+          closedAt: new Date(),
+          tipCents: order.tipCents + params.tipCents,
+          totalCents: orderTotal,
+        },
+      });
+
+      if (order.tableId) {
+        const otherActive = await tx.order.findFirst({
+          where: {
+            tableId: order.tableId,
+            restaurantId: params.restaurantId,
+            status: { in: ["OPEN", "FIRED", "SERVING", "CLOSING"] },
+            id: { not: order.id },
+          },
+          select: { id: true },
+        });
+        if (!otherActive) {
+          await tx.table.update({ where: { id: order.tableId }, data: { status: "FREE" } });
+        }
+      }
+    }
+
   });
 }

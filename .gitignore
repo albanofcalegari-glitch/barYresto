@@ -43,3 +43,8 @@ prisma/*.db-journal
 
 # vercel
 .vercel
+
+# review artifacts
+*.zip
+links.txt
+docs/demo-review/

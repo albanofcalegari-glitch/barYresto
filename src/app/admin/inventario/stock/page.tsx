@@ -20,7 +20,13 @@ const TYPE_LABELS: Record<string, { label: string; cls: string }> = {
   SALE: { label: "Venta", cls: "text-blue-400 bg-blue-500/10 border-blue-500/30" },
   ADJUSTMENT: { label: "Ajuste", cls: "text-amber-400 bg-amber-500/10 border-amber-500/30" },
   WASTE: { label: "Merma", cls: "text-red-400 bg-red-500/10 border-red-500/30" },
+  REVERSAL: { label: "Reversión", cls: "text-purple-400 bg-purple-500/10 border-purple-500/30" },
 };
+
+function n(val: unknown): number {
+  if (typeof val === "number") return val;
+  return Number(val);
+}
 
 export default async function StockPage({
   searchParams,
@@ -69,19 +75,22 @@ export default async function StockPage({
           </thead>
           <tbody className="divide-y divide-th-border">
             {materials.map((m) => {
-              const isCritical = m.currentStock <= m.criticalPoint && m.criticalPoint > 0;
-              const isLow = !isCritical && m.currentStock <= m.reorderPoint && m.reorderPoint > 0;
-              const pct = m.reorderPoint > 0 ? Math.min(100, (m.currentStock / m.reorderPoint) * 100) : 100;
+              const stock = n(m.currentStock);
+              const reorder = n(m.reorderPoint);
+              const critical = n(m.criticalPoint);
+              const isCritical = stock <= critical && critical > 0;
+              const isLow = !isCritical && stock <= reorder && reorder > 0;
+              const pct = reorder > 0 ? Math.min(100, (stock / reorder) * 100) : 100;
               return (
                 <tr key={m.id} className="hover:bg-surface-elevated">
                   <td className="px-4 py-3 font-medium">{m.name}</td>
                   <td className="px-4 py-3 text-right">
                     <span className={isCritical ? "text-red-400 font-bold" : isLow ? "text-amber-400 font-semibold" : ""}>
-                      {m.currentStock} {UNIT_LABELS[m.unit]}
+                      {stock} {UNIT_LABELS[m.unit]}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-right text-th-text-muted">{m.reorderPoint} {UNIT_LABELS[m.unit]}</td>
-                  <td className="px-4 py-3 text-right text-th-text-muted">{m.criticalPoint} {UNIT_LABELS[m.unit]}</td>
+                  <td className="px-4 py-3 text-right text-th-text-muted">{reorder} {UNIT_LABELS[m.unit]}</td>
+                  <td className="px-4 py-3 text-right text-th-text-muted">{critical} {UNIT_LABELS[m.unit]}</td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-center gap-2">
                       <div className="w-20 h-2 bg-th-border rounded-full overflow-hidden">
@@ -195,7 +204,7 @@ export default async function StockPage({
                       </td>
                       <td className="px-4 py-3 text-right">
                         <span className={mv.type === "WASTE" || mv.type === "SALE" ? "text-red-400" : "text-emerald-400"}>
-                          {mv.type === "WASTE" || mv.type === "SALE" ? "-" : "+"}{mv.quantity} {UNIT_LABELS[mv.rawMaterial.unit]}
+                          {mv.type === "WASTE" || mv.type === "SALE" ? "-" : "+"}{n(mv.quantity)} {UNIT_LABELS[mv.rawMaterial.unit]}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-th-text-muted text-xs">

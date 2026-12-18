@@ -53,8 +53,11 @@ model Restaurant {
   auditLogs     AuditLog[]
   payments      Payment[]
   suppliers     Supplier[]
-  rawMaterials  RawMaterial[]
+  rawMaterials   RawMaterial[]
   stockMovements StockMovement[]
+  purchaseOrders PurchaseOrder[]
+  comandas       Comanda[]
+  precuentas     Precuenta[]
 
   @@index([slug])
 }
@@ -229,21 +232,23 @@ model MenuCategory {
 }
 
 model MenuItem {
-  id           String       @id @default(cuid())
-  restaurantId String
-  categoryId   String
-  name         String
-  description  String?
-  priceCents   Int
-  imageUrl     String?
-  tags         String[]
-  featured     Boolean      @default(false)
-  available    Boolean      @default(true)
-  orderIndex   Int          @default(0)
-  restaurant   Restaurant         @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  category     MenuCategory       @relation(fields: [categoryId], references: [id])
-  orderItems   OrderItem[]
-  recipe       RecipeIngredient[]
+  id             String       @id @default(cuid())
+  restaurantId   String
+  categoryId     String
+  name           String
+  description    String?
+  priceCents     Int
+  imageUrl       String?
+  tags           String[]
+  featured       Boolean      @default(false)
+  available      Boolean      @default(true)
+  requiresStock  Boolean      @default(true)
+  preparationDestination String?
+  orderIndex     Int          @default(0)
+  restaurant     Restaurant         @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  category       MenuCategory       @relation(fields: [categoryId], references: [id])
+  orderItems     OrderItem[]
+  recipe         RecipeIngredient[]
 
   @@index([restaurantId, categoryId])
 }
@@ -323,27 +328,38 @@ model Customer {
 // =============================================================================
 
 model Order {
-  id            String      @id @default(cuid())
-  restaurantId  String
-  tableId       String?
-  customerId    String?
-  waiterId      String?
-  code          Int
-  status        OrderStatus @default(OPEN)
-  type          OrderType   @default(DINE_IN)
-  guests        Int?
-  subtotalCents Int         @default(0)
-  tipCents      Int         @default(0)
-  totalCents    Int         @default(0)
-  notes         String?
-  openedAt      DateTime    @default(now())
-  firedAt       DateTime?
-  closedAt      DateTime?
-  restaurant    Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  table         Table?      @relation(fields: [tableId], references: [id])
-  customer      Customer?   @relation(fields: [customerId], references: [id])
-  items         OrderItem[]
-  payments      Payment[]
+  id              String        @id @default(cuid())
+  restaurantId    String
+  tableId         String?
+  customerId      String?
+  waiterId        String?
+  code            Int
+  status          OrderStatus   @default(OPEN)
+  type            OrderType     @default(DINE_IN)
+  guests          Int?
+  subtotalCents   Int           @default(0)
+  discountType    DiscountType?
+  discountValue   Int           @default(0)
+  discountCents   Int           @default(0)
+  discountReason  String?
+  surchargeCents  Int           @default(0)
+  surchargeReason String?
+  tipCents        Int           @default(0)
+  totalCents      Int           @default(0)
+  debtNotes       String?
+  debtSettledAt   DateTime?
+  notes           String?
+  openedAt        DateTime      @default(now())
+  firedAt         DateTime?
+  closedAt        DateTime?
+  restaurant      Restaurant           @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  table           Table?               @relation(fields: [tableId], references: [id])
+  customer        Customer?            @relation(fields: [customerId], references: [id])
+  items           OrderItem[]
+  payments        Payment[]
+  stockSnapshots  OrderStockSnapshot[]
+  comandas        Comanda[]
+  precuentas      Precuenta[]
 
   @@unique([restaurantId, code])
   @@index([restaurantId, status])
@@ -356,6 +372,12 @@ enum OrderStatus {
   CLOSING
   CLOSED
   CANCELED
+  UNPAID
+}
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED
 }
 
 enum OrderType {
@@ -370,11 +392,13 @@ model OrderItem {
   nameSnapshot       String
   priceCentsSnapshot Int
   quantity           Int
+  quantityDelivered  Int             @default(0)
   notes              String?
   status             OrderItemStatus @default(PENDING)
   createdAt          DateTime        @default(now())
   order              Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
   item               MenuItem        @relation(fields: [itemId], references: [id])
+  comandaItems       ComandaItem[]
 
   @@index([orderId])
 }
@@ -423,6 +447,70 @@ enum PaymentStatus {
   APPROVED
   REJECTED
   REFUNDED
+}
+
+// =============================================================================
+// COMANDAS (kitchen tickets)
+// =============================================================================
+
+model Comanda {
+  id           String        @id @default(cuid())
+  orderId      String
+  restaurantId String
+  number       Int
+  status       ComandaStatus @default(PENDING)
+  createdBy    String
+  createdAt    DateTime      @default(now())
+  printedAt    DateTime?
+
+  order          Order                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  restaurant     Restaurant           @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  items          ComandaItem[]
+  stockMovements StockMovement[]
+  stockSnapshots OrderStockSnapshot[]
+
+  @@index([restaurantId, createdAt])
+}
+
+model ComandaItem {
+  id           String    @id @default(cuid())
+  comandaId    String
+  orderItemId  String
+  nameSnapshot String
+  quantity     Int
+  notes        String?
+
+  comanda   Comanda   @relation(fields: [comandaId], references: [id], onDelete: Cascade)
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id])
+
+  @@index([comandaId])
+}
+
+enum ComandaStatus {
+  PENDING
+  PRINTED
+  ACKNOWLEDGED
+}
+
+// =============================================================================
+// PRECUENTAS (pre-bills)
+// =============================================================================
+
+model Precuenta {
+  id              String     @id @default(cuid())
+  orderId         String
+  restaurantId    String
+  subtotalCents   Int
+  discountCents   Int        @default(0)
+  surchargeCents  Int        @default(0)
+  totalCents      Int
+  generatedBy     String
+  generatedAt     DateTime   @default(now())
+
+  order      Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
 }
 
 // =============================================================================
@@ -515,15 +603,16 @@ model AuditLog {
 // =============================================================================
 
 model Supplier {
-  id           String        @id @default(cuid())
-  restaurantId String
-  name         String
-  phone        String?
-  email        String?
-  notes        String?
-  createdAt    DateTime      @default(now())
-  restaurant   Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  materials    RawMaterial[]
+  id             String          @id @default(cuid())
+  restaurantId   String
+  name           String
+  phone          String?
+  email          String?
+  notes          String?
+  createdAt      DateTime        @default(now())
+  restaurant     Restaurant      @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  materials      RawMaterial[]
+  purchaseOrders PurchaseOrder[]
 
   @@unique([restaurantId, name])
   @@index([restaurantId])
@@ -535,17 +624,21 @@ model RawMaterial {
   name           String
   description    String?
   unit           StockUnit
-  currentStock   Float              @default(0)
-  reorderPoint   Float              @default(0)
-  criticalPoint  Float              @default(0)
-  costPerUnit    Float              @default(0)
+  currentStock   Decimal            @default(0) @db.Decimal(12, 4)
+  committedStock Decimal            @default(0) @db.Decimal(12, 4)
+  reorderPoint   Decimal            @default(0) @db.Decimal(12, 4)
+  criticalPoint  Decimal            @default(0) @db.Decimal(12, 4)
+  costPerUnit    Decimal            @default(0) @db.Decimal(12, 4)
+  isActive       Boolean            @default(true)
   supplierId     String?
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
   restaurant     Restaurant         @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   supplier       Supplier?          @relation(fields: [supplierId], references: [id], onDelete: SetNull)
-  recipes        RecipeIngredient[]
-  stockMovements StockMovement[]
+  recipes            RecipeIngredient[]
+  stockMovements     StockMovement[]
+  snapshots          OrderStockSnapshot[]
+  purchaseOrderItems PurchaseOrderItem[]
 
   @@unique([restaurantId, name])
   @@index([restaurantId])
@@ -563,7 +656,8 @@ model RecipeIngredient {
   id            String      @id @default(cuid())
   menuItemId    String
   rawMaterialId String
-  quantity      Float
+  quantity      Decimal     @db.Decimal(12, 4)
+  unit          StockUnit?
   menuItem      MenuItem    @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
   rawMaterial   RawMaterial @relation(fields: [rawMaterialId], references: [id], onDelete: Cascade)
 
@@ -572,20 +666,30 @@ model RecipeIngredient {
 }
 
 model StockMovement {
-  id            String        @id @default(cuid())
-  restaurantId  String
-  rawMaterialId String
-  type          MovementType
-  quantity      Float
-  reason        String?
-  orderId       String?
-  createdBy     String?
-  createdAt     DateTime      @default(now())
-  restaurant    Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  rawMaterial   RawMaterial   @relation(fields: [rawMaterialId], references: [id], onDelete: Cascade)
+  id                  String          @id @default(cuid())
+  restaurantId        String
+  rawMaterialId       String
+  type                MovementType
+  quantity            Decimal         @db.Decimal(12, 4)
+  previousStock       Decimal?        @db.Decimal(12, 4)
+  newStock            Decimal?        @db.Decimal(12, 4)
+  costPerUnitSnapshot Decimal?        @db.Decimal(12, 4)
+  reason              String?
+  wasteReason         String?
+  orderId             String?
+  comandaId           String?
+  purchaseOrderId     String?
+  createdBy           String?
+  createdAt           DateTime        @default(now())
+  restaurant          Restaurant      @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  rawMaterial         RawMaterial     @relation(fields: [rawMaterialId], references: [id], onDelete: Cascade)
+  comanda             Comanda?        @relation(fields: [comandaId], references: [id])
+  purchaseOrder       PurchaseOrder?  @relation(fields: [purchaseOrderId], references: [id])
 
   @@index([restaurantId, createdAt])
   @@index([rawMaterialId])
+  @@index([orderId])
+  @@index([comandaId])
 }
 
 enum MovementType {
@@ -593,4 +697,83 @@ enum MovementType {
   SALE
   ADJUSTMENT
   WASTE
+  REVERSAL
+}
+
+// =============================================================================
+// ORDER STOCK SNAPSHOT (historical record of deductions per order)
+// =============================================================================
+
+model OrderStockSnapshot {
+  id                  String         @id @default(cuid())
+  orderId             String
+  comandaId           String?
+  orderItemId         String?
+  rawMaterialId       String
+  menuItemId          String
+  quantity            Decimal        @db.Decimal(12, 4)
+  unit                StockUnit
+  costPerUnitSnapshot Decimal        @db.Decimal(12, 4)
+  costTotalSnapshot   Decimal?       @db.Decimal(12, 4)
+  status              SnapshotStatus @default(COMMITTED)
+  createdBy           String?
+  createdAt           DateTime       @default(now())
+  consumedAt          DateTime?
+  order               Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  comanda             Comanda?       @relation(fields: [comandaId], references: [id])
+  rawMaterial         RawMaterial    @relation(fields: [rawMaterialId], references: [id])
+
+  @@index([orderId])
+  @@index([comandaId])
+  @@index([orderItemId])
+}
+
+enum SnapshotStatus {
+  COMMITTED
+  CONSUMED
+  RELEASED
+  WASTED
+}
+
+// =============================================================================
+// PURCHASE ORDERS
+// =============================================================================
+
+model PurchaseOrder {
+  id             String              @id @default(cuid())
+  restaurantId   String
+  supplierId     String?
+  date           DateTime            @default(now())
+  invoiceNumber  String?
+  notes          String?
+  status         PurchaseOrderStatus @default(DRAFT)
+  totalCents     Int                 @default(0)
+  createdBy      String
+  createdAt      DateTime            @default(now())
+  receivedAt     DateTime?
+  restaurant     Restaurant          @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  supplier       Supplier?           @relation(fields: [supplierId], references: [id])
+  items          PurchaseOrderItem[]
+  stockMovements StockMovement[]
+
+  @@index([restaurantId, createdAt])
+}
+
+model PurchaseOrderItem {
+  id              String        @id @default(cuid())
+  purchaseOrderId String
+  rawMaterialId   String
+  quantity        Decimal       @db.Decimal(12, 4)
+  unit            StockUnit
+  unitCostCents   Int
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  rawMaterial     RawMaterial   @relation(fields: [rawMaterialId], references: [id])
+
+  @@index([purchaseOrderId])
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  RECEIVED
+  CANCELED
 }

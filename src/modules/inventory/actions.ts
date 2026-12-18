@@ -5,7 +5,9 @@ import { z } from "zod";
 import { prisma } from "@/db/client";
 import { assertPermission } from "@/lib/rbac";
 import { requireCurrentRestaurant } from "@/lib/tenant";
+import { writeAuditLog } from "@/lib/audit";
 import type { StockUnit } from "@prisma/client";
+import { Decimal } from "@prisma/client/runtime/library";
 
 // =============================================================================
 // SCHEMAS
@@ -149,7 +151,7 @@ export async function createRawMaterial(formData: FormData) {
 
 export async function updateRawMaterial(formData: FormData) {
   await assertPermission("inventory.edit");
-  const { restaurant } = await requireCurrentRestaurant();
+  const { restaurant, session } = await requireCurrentRestaurant();
   const id = String(formData.get("id") ?? "");
 
   const parsed = rawMaterialSchema.parse({
@@ -182,6 +184,15 @@ export async function updateRawMaterial(formData: FormData) {
     },
   });
 
+  await writeAuditLog({
+    action: "rawMaterial.edit",
+    entity: "RawMaterial",
+    entityId: id,
+    restaurantId: restaurant.id,
+    userId: session.user.id,
+    diff: { name: parsed.name, costPerUnit: parsed.costPerUnit, unit: parsed.unit },
+  });
+
   revalidatePath("/admin/inventario");
 }
 
@@ -203,7 +214,7 @@ export async function deleteRawMaterial(formData: FormData) {
 
 export async function addRecipeIngredient(formData: FormData) {
   await assertPermission("inventory.edit");
-  const { restaurant } = await requireCurrentRestaurant();
+  const { restaurant, session } = await requireCurrentRestaurant();
 
   const parsed = recipeIngredientSchema.parse({
     menuItemId: String(formData.get("menuItemId") ?? ""),
@@ -236,12 +247,21 @@ export async function addRecipeIngredient(formData: FormData) {
     update: { quantity: parsed.quantity },
   });
 
+  await writeAuditLog({
+    action: "recipe.edit",
+    entity: "RecipeIngredient",
+    entityId: parsed.menuItemId,
+    restaurantId: restaurant.id,
+    userId: session.user.id,
+    diff: { rawMaterialId: parsed.rawMaterialId, quantity: parsed.quantity },
+  });
+
   revalidatePath("/admin/inventario/recetas");
 }
 
 export async function removeRecipeIngredient(formData: FormData) {
   await assertPermission("inventory.edit");
-  const { restaurant } = await requireCurrentRestaurant();
+  const { restaurant, session } = await requireCurrentRestaurant();
   const id = String(formData.get("id") ?? "");
 
   const ingredient = await prisma.recipeIngredient.findFirst({
@@ -253,6 +273,15 @@ export async function removeRecipeIngredient(formData: FormData) {
   }
 
   await prisma.recipeIngredient.delete({ where: { id } });
+
+  await writeAuditLog({
+    action: "recipe.remove",
+    entity: "RecipeIngredient",
+    entityId: id,
+    restaurantId: restaurant.id,
+    userId: session.user.id,
+    diff: { menuItemId: ingredient.menuItemId, rawMaterialId: ingredient.rawMaterialId },
+  });
 
   revalidatePath("/admin/inventario/recetas");
 }
@@ -277,7 +306,10 @@ export async function registerStockEntry(formData: FormData) {
   });
   if (!material) throw new Error("Materia prima no encontrada");
 
-  const delta = parsed.type === "WASTE" ? -parsed.quantity : parsed.quantity;
+  const qty = new Decimal(parsed.quantity);
+  const previousStock = material.currentStock as unknown as Decimal;
+  const delta = parsed.type === "WASTE" ? qty.negated() : qty;
+  const newStock = previousStock.add(delta);
 
   await prisma.$transaction([
     prisma.stockMovement.create({
@@ -285,67 +317,29 @@ export async function registerStockEntry(formData: FormData) {
         restaurantId: restaurant.id,
         rawMaterialId: parsed.rawMaterialId,
         type: parsed.type,
-        quantity: parsed.quantity,
+        quantity: qty,
+        previousStock,
+        newStock,
+        costPerUnitSnapshot: material.costPerUnit,
         reason: parsed.reason || null,
         createdBy: session.user.id,
       },
     }),
     prisma.rawMaterial.update({
       where: { id: parsed.rawMaterialId },
-      data: { currentStock: { increment: delta } },
+      data: { currentStock: newStock },
     }),
   ]);
+
+  await writeAuditLog({
+    action: `stock.${parsed.type.toLowerCase()}`,
+    entity: "RawMaterial",
+    entityId: parsed.rawMaterialId,
+    restaurantId: restaurant.id,
+    userId: session.user.id,
+    diff: { type: parsed.type, quantity: parsed.quantity, previousStock: previousStock.toString(), newStock: newStock.toString(), reason: parsed.reason },
+  });
 
   revalidatePath("/admin/inventario");
 }
 
-// =============================================================================
-// STOCK DEDUCTION (called when order is closed)
-// =============================================================================
-
-export async function deductStockForOrder(orderId: string, restaurantId: string) {
-  const existing = await prisma.stockMovement.findFirst({
-    where: { orderId, type: "SALE" },
-  });
-  if (existing) return;
-
-  const orderItems = await prisma.orderItem.findMany({
-    where: { orderId, status: { not: "CANCELED" } },
-    select: { itemId: true, quantity: true },
-  });
-
-  const deductions: { rawMaterialId: string; quantity: number }[] = [];
-
-  for (const oi of orderItems) {
-    const recipe = await prisma.recipeIngredient.findMany({
-      where: { menuItemId: oi.itemId },
-      select: { rawMaterialId: true, quantity: true },
-    });
-    for (const ingredient of recipe) {
-      deductions.push({
-        rawMaterialId: ingredient.rawMaterialId,
-        quantity: ingredient.quantity * oi.quantity,
-      });
-    }
-  }
-
-  if (deductions.length === 0) return;
-
-  await prisma.$transaction(
-    deductions.flatMap((d) => [
-      prisma.stockMovement.create({
-        data: {
-          restaurantId,
-          rawMaterialId: d.rawMaterialId,
-          type: "SALE",
-          quantity: d.quantity,
-          orderId,
-        },
-      }),
-      prisma.rawMaterial.update({
-        where: { id: d.rawMaterialId },
-        data: { currentStock: { decrement: d.quantity } },
-      }),
-    ])
-  );
-}
