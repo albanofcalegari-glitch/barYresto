@@ -5,3 +5,6 @@ node_modules
 .env.local
 .env.production
 *.md
+backups
+docs
+tests
