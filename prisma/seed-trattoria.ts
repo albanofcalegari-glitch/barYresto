@@ -55,11 +55,13 @@ async function main() {
   // --- Usuarios ---
   const hash = await bcrypt.hash("demo123", 10);
   const ownerRole = await prisma.role.findFirstOrThrow({ where: { restaurantId: rid, code: "OWNER" } });
+  const managerRole = await prisma.role.findFirstOrThrow({ where: { restaurantId: rid, code: "MANAGER" } });
   const waiterRole = await prisma.role.findFirstOrThrow({ where: { restaurantId: rid, code: "WAITER" } });
   const kitchenRole = await prisma.role.findFirstOrThrow({ where: { restaurantId: rid, code: "KITCHEN" } });
 
   const users = [
     { email: "owner@trattoria.test", name: "Marco Rossi", role: ownerRole },
+    { email: "encargado@trattoria.test", name: "Lucía Fernández", role: managerRole },
     { email: "mozo1@trattoria.test", name: "Juan López", role: waiterRole },
     { email: "mozo2@trattoria.test", name: "María Pérez", role: waiterRole },
     { email: "cocina@trattoria.test", name: "Chef Gustavo", role: kitchenRole },
@@ -276,39 +278,131 @@ async function main() {
     });
   }
 
-  // --- Historial: órdenes de los últimos 7 días ---
+  // --- Historial: órdenes de los últimos 7 días (idempotent: skip if orders already exist) ---
   const waiter1 = userMap["mozo1@trattoria.test"];
-  let orderCode = 1;
+  const waiter2 = userMap["mozo2@trattoria.test"];
+  const existingOrders = await prisma.order.count({ where: { restaurantId: rid } });
 
-  for (let dayOffset = 7; dayOffset >= 1; dayOffset--) {
-    const ordersPerDay = dayOffset <= 2 ? 8 : 5;
-    for (let o = 0; o < ordersPerDay; o++) {
-      const tableCode = tableSpecs[o % tableSpecs.length].code;
-      const guests = 1 + Math.floor(Math.random() * 4);
-      const orderDate = daysAgo(dayOffset);
+  if (existingOrders === 0) {
+    let orderCode = 1;
 
-      const order = await prisma.order.create({
+    for (let dayOffset = 7; dayOffset >= 1; dayOffset--) {
+      const ordersPerDay = dayOffset <= 2 ? 8 : 5;
+      for (let o = 0; o < ordersPerDay; o++) {
+        const tableCode = tableSpecs[o % tableSpecs.length].code;
+        const guests = 1 + Math.floor(Math.random() * 4);
+        const orderDate = daysAgo(dayOffset);
+        const waiter = o % 2 === 0 ? waiter1 : waiter2;
+
+        const hasDiscount = o % 7 === 0;
+        const hasSurcharge = o % 11 === 0;
+
+        const order = await prisma.order.create({
+          data: {
+            restaurantId: rid, tableId: tableIds[tableCode], waiterId: waiter,
+            code: orderCode++, guests, type: "DINE_IN", status: "CLOSED",
+            closedAt: orderDate, openedAt: orderDate,
+            subtotalCents: 0, totalCents: 0,
+            ...(hasDiscount ? { discountType: "PERCENTAGE" as const, discountValue: 10, discountReason: "Día de la pasta" } : {}),
+            ...(hasSurcharge ? { surchargeCents: 50000, surchargeReason: "Servicio de mesa" } : {}),
+          },
+        });
+
+        const itemCount = 2 + Math.floor(Math.random() * 3);
+        let subtotal = 0;
+        for (let i = 0; i < itemCount; i++) {
+          const dishIdx = Math.floor(Math.random() * dishes.length);
+          const dish = dishes[dishIdx];
+          const qty = 1 + Math.floor(Math.random() * 2);
+          const amount = dish.price * 100 * qty;
+          subtotal += amount;
+          await prisma.orderItem.create({
+            data: {
+              orderId: order.id, itemId: `${rid}-item-${dishIdx}`,
+              nameSnapshot: dish.name, priceCentsSnapshot: dish.price * 100, quantity: qty,
+              status: "DELIVERED", quantityDelivered: qty,
+            },
+          });
+        }
+
+        const discountCents = hasDiscount ? Math.round(subtotal * 0.1) : 0;
+        const surchargeCents = hasSurcharge ? 50000 : 0;
+        const totalCents = subtotal - discountCents + surchargeCents;
+
+        await prisma.order.update({
+          where: { id: order.id },
+          data: { subtotalCents: subtotal, totalCents, discountCents },
+        });
+
+        await prisma.payment.create({
+          data: {
+            restaurantId: rid, orderId: order.id,
+            method: ["CASH", "CARD_MANUAL", "TRANSFER"][o % 3] as any,
+            amountCents: totalCents, status: "APPROVED", paidAt: orderDate, createdBy: waiter,
+          },
+        });
+      }
+    }
+
+    // --- 2 órdenes UNPAID (deuda pendiente) ---
+    for (let u = 0; u < 2; u++) {
+      const tableCode = u === 0 ? "S3" : "B2";
+      const unpaidOrder = await prisma.order.create({
         data: {
           restaurantId: rid, tableId: tableIds[tableCode], waiterId: waiter1,
-          code: orderCode++, guests, type: "DINE_IN", status: "CLOSED",
-          closedAt: orderDate, openedAt: orderDate,
+          code: orderCode++, guests: 2 + u, type: "DINE_IN", status: "UNPAID",
+          openedAt: daysAgo(u + 1),
+          debtNotes: u === 0 ? "Empresa va a enviar la transferencia mañana" : "Cliente habitual, paga el viernes",
+          subtotalCents: 0, totalCents: 0,
+        },
+      });
+      let subtotal = 0;
+      for (let i = 0; i < 3; i++) {
+        const dishIdx = [5, 7, 12][i]; // milanesa, papas, agua
+        const dish = dishes[dishIdx];
+        subtotal += dish.price * 100;
+        await prisma.orderItem.create({
+          data: {
+            orderId: unpaidOrder.id, itemId: `${rid}-item-${dishIdx}`,
+            nameSnapshot: dish.name, priceCentsSnapshot: dish.price * 100, quantity: 1,
+            status: "DELIVERED", quantityDelivered: 1,
+          },
+        });
+      }
+      await prisma.order.update({
+        where: { id: unpaidOrder.id },
+        data: { subtotalCents: subtotal, totalCents: subtotal },
+      });
+    }
+
+    // --- 3 órdenes activas HOY: mesas OCCUPIED ---
+    const activeOrders = [
+      { table: "S1", guests: 2, waiter: waiter1, status: "OPEN" as const, items: [0, 12] }, // bruschetta + agua, recién sentados
+      { table: "S5", guests: 4, waiter: waiter2, status: "FIRED" as const, items: [2, 5, 6, 13], firedAt: new Date() }, // spaghetti + milanesa + bife + gaseosa, en cocina
+      { table: "B1", guests: 1, waiter: waiter1, status: "SERVING" as const, items: [9, 14], firedAt: new Date() }, // pizza 4 quesos + vino, sirviendo
+    ];
+
+    for (const ao of activeOrders) {
+      const order = await prisma.order.create({
+        data: {
+          restaurantId: rid, tableId: tableIds[ao.table], waiterId: ao.waiter,
+          code: orderCode++, guests: ao.guests, type: "DINE_IN", status: ao.status,
+          openedAt: new Date(), firedAt: ao.firedAt || null,
           subtotalCents: 0, totalCents: 0,
         },
       });
 
-      const itemCount = 2 + Math.floor(Math.random() * 3);
       let subtotal = 0;
-      for (let i = 0; i < itemCount; i++) {
-        const dishIdx = Math.floor(Math.random() * dishes.length);
+      for (const dishIdx of ao.items) {
         const dish = dishes[dishIdx];
-        const qty = 1 + Math.floor(Math.random() * 2);
-        const amount = dish.price * 100 * qty;
-        subtotal += amount;
+        const itemStatus = ao.status === "OPEN" ? "PENDING" : ao.status === "FIRED" ? "FIRED" : "DELIVERED";
+        subtotal += dish.price * 100;
         await prisma.orderItem.create({
           data: {
             orderId: order.id, itemId: `${rid}-item-${dishIdx}`,
-            nameSnapshot: dish.name, priceCentsSnapshot: dish.price * 100, quantity: qty,
-            status: "DELIVERED", quantityDelivered: qty,
+            nameSnapshot: dish.name, priceCentsSnapshot: dish.price * 100, quantity: 1,
+            status: itemStatus,
+            quantityDelivered: itemStatus === "DELIVERED" ? 1 : 0,
           },
         });
       }
@@ -318,35 +412,37 @@ async function main() {
         data: { subtotalCents: subtotal, totalCents: subtotal },
       });
 
-      await prisma.payment.create({
-        data: {
-          restaurantId: rid, orderId: order.id,
-          method: ["CASH", "CARD_MANUAL", "TRANSFER"][o % 3] as any,
-          amountCents: subtotal, status: "APPROVED", paidAt: orderDate, createdBy: waiter1,
-        },
+      // Mark tables as OCCUPIED
+      await prisma.table.update({
+        where: { restaurantId_code: { restaurantId: rid, code: ao.table } },
+        data: { status: "OCCUPIED" },
       });
     }
-  }
 
-  // --- Merma registrada ---
-  await prisma.stockMovement.create({
-    data: {
-      restaurantId: rid, rawMaterialId: matMap["Mozzarella"], type: "WASTE",
-      quantity: 2, previousStock: 5, newStock: 3, costPerUnitSnapshot: 7000,
-      reason: "Se venció en heladera", createdBy: ownerId,
-    },
-  });
+    // --- Merma registrada ---
+    await prisma.stockMovement.create({
+      data: {
+        restaurantId: rid, rawMaterialId: matMap["Mozzarella"], type: "WASTE",
+        quantity: 2, previousStock: 5, newStock: 3, costPerUnitSnapshot: 7000,
+        reason: "Se venció en heladera", createdBy: ownerId,
+      },
+    });
+
+    console.log("   historial : ~41 cerradas + 2 impagas + 3 activas, 3 compras, 1 merma");
+  } else {
+    console.log("   historial : ya existente (skipped — idempotente)");
+  }
 
   console.log("✅ Trattoria Demo creada");
   console.log("   slug      : trattoria-demo");
   console.log("   owner     : owner@trattoria.test / demo123");
+  console.log("   encargado : encargado@trattoria.test / demo123");
   console.log("   mozo 1    : mozo1@trattoria.test / demo123");
   console.log("   mozo 2    : mozo2@trattoria.test / demo123");
   console.log("   cocina    : cocina@trattoria.test / demo123");
-  console.log("   mesas     : 10 (7 salón + 3 barra)");
+  console.log("   mesas     : 10 (7 salón + 3 barra), 3 ocupadas");
   console.log("   platos    : 16 | materias primas: 17 | proveedores: 3");
   console.log("   stock     : 5 suficiente, 3 crítico, 2 agotado");
-  console.log("   historial : ~41 órdenes cerradas, 3 compras, 1 merma");
 }
 
 function daysAgo(n: number): Date {
