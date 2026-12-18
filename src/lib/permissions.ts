@@ -153,7 +153,7 @@ export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     P.PAYMENT_VIEW.code,
   ],
 
-  KITCHEN: [P.FLOOR_VIEW.code],
+  KITCHEN: [P.FLOOR_VIEW.code, P.ORDER_EDIT.code],
 };
 
 export const ROLE_LABELS: Record<RoleCode, string> = {
@@ -171,7 +171,7 @@ export const ROLE_DESCRIPTIONS: Record<RoleCode, string> = {
   MANAGER: "Gestión operativa: menú, reservas, órdenes, pagos, inventario, reportes y clientes",
   WAITER: "Operación de salón: ver mesas, abrir/editar órdenes, enviar comandas, check-in de reservas",
   CASHIER: "Cobros y caja: ver salón, cerrar órdenes, registrar pagos",
-  KITCHEN: "Vista de cocina: ver estado del salón y comandas",
+  KITCHEN: "Vista de cocina: ver estado del salón, comandas y marcar ítems listos",
 };
 
 export const ROLE_MODULES: Record<RoleCode, string[]> = {
@@ -180,5 +180,5 @@ export const ROLE_MODULES: Record<RoleCode, string[]> = {
   MANAGER: ["Menú", "Reservas", "Órdenes", "Salón", "Pagos", "Clientes", "Inventario", "Reportes", "Sitio web"],
   WAITER: ["Órdenes", "Salón", "Reservas (check-in)"],
   CASHIER: ["Órdenes (cerrar)", "Pagos", "Salón"],
-  KITCHEN: ["Salón (vista)"],
+  KITCHEN: ["Salón (vista)", "Cocina (comandas)"],
 };

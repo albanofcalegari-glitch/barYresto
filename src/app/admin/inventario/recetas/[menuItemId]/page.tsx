@@ -31,7 +31,7 @@ export default async function RecetaDetailPage({
     include: {
       category: { select: { name: true } },
       recipe: {
-        include: { rawMaterial: { select: { id: true, name: true, unit: true } } },
+        include: { rawMaterial: { select: { id: true, name: true, unit: true, costPerUnit: true } } },
         orderBy: { rawMaterial: { name: "asc" } },
       },
     },
@@ -65,39 +65,80 @@ export default async function RecetaDetailPage({
         </Link>
       </div>
 
-      {menuItem.recipe.length > 0 && (
-        <div className="card p-0 overflow-x-auto mb-6">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-th-border bg-surface-elevated text-left text-xs uppercase tracking-wide text-th-text-muted">
-                <th className="px-4 py-3">Materia prima</th>
-                <th className="px-4 py-3">Cantidad</th>
-                <th className="px-4 py-3">Unidad</th>
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-th-border">
-              {menuItem.recipe.map((r) => (
-                <tr key={r.id} className="hover:bg-surface-elevated">
-                  <td className="px-4 py-3 font-medium">{r.rawMaterial.name}</td>
-                  <td className="px-4 py-3">{Number(r.quantity)}</td>
-                  <td className="px-4 py-3 text-th-text-muted">
-                    {UNIT_LABELS[r.rawMaterial.unit]}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <SafeForm action={safeRemoveRecipeIngredient}>
-                      <input type="hidden" name="id" value={r.id} />
-                      <button className="text-xs text-red-400 hover:underline">
-                        Quitar
-                      </button>
-                    </SafeForm>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {menuItem.recipe.length > 0 && (() => {
+        const recipeCosts = menuItem.recipe.map((r) => {
+          const qty = Number(r.quantity);
+          const cost = Number(r.rawMaterial.costPerUnit);
+          return { ...r, ingredientCost: qty * cost };
+        });
+        const totalCost = recipeCosts.reduce((s, r) => s + r.ingredientCost, 0);
+        const pricePesos = menuItem.priceCents / 100;
+        const margin = pricePesos - totalCost;
+        const foodCostPct = pricePesos > 0 ? (totalCost / pricePesos) * 100 : 0;
+
+        return (
+          <>
+            <div className="card p-0 overflow-x-auto mb-4">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-th-border bg-surface-elevated text-left text-xs uppercase tracking-wide text-th-text-muted">
+                    <th className="px-4 py-3">Materia prima</th>
+                    <th className="px-4 py-3">Cantidad</th>
+                    <th className="px-4 py-3">Unidad</th>
+                    <th className="px-4 py-3">Costo unit.</th>
+                    <th className="px-4 py-3">Costo total</th>
+                    <th className="px-4 py-3" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-th-border">
+                  {recipeCosts.map((r) => (
+                    <tr key={r.id} className="hover:bg-surface-elevated">
+                      <td className="px-4 py-3 font-medium">{r.rawMaterial.name}</td>
+                      <td className="px-4 py-3">{Number(r.quantity)}</td>
+                      <td className="px-4 py-3 text-th-text-muted">
+                        {UNIT_LABELS[r.rawMaterial.unit]}
+                      </td>
+                      <td className="px-4 py-3 text-th-text-muted">${Number(r.rawMaterial.costPerUnit).toFixed(2)}/{UNIT_LABELS[r.rawMaterial.unit]}</td>
+                      <td className="px-4 py-3 font-medium">${r.ingredientCost.toFixed(2)}</td>
+                      <td className="px-4 py-3 text-right">
+                        <SafeForm action={safeRemoveRecipeIngredient}>
+                          <input type="hidden" name="id" value={r.id} />
+                          <button className="text-xs text-red-400 hover:underline">
+                            Quitar
+                          </button>
+                        </SafeForm>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="card mb-6 grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
+              <div>
+                <div className="text-xs text-th-text-muted uppercase">Costo MP</div>
+                <div className="text-lg font-bold">${totalCost.toFixed(2)}</div>
+              </div>
+              <div>
+                <div className="text-xs text-th-text-muted uppercase">Precio venta</div>
+                <div className="text-lg font-bold">${pricePesos.toFixed(2)}</div>
+              </div>
+              <div>
+                <div className="text-xs text-th-text-muted uppercase">Margen bruto</div>
+                <div className={`text-lg font-bold ${margin >= 0 ? "text-green-400" : "text-red-400"}`}>
+                  ${margin.toFixed(2)}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-th-text-muted uppercase">Food cost</div>
+                <div className={`text-lg font-bold ${foodCostPct <= 35 ? "text-green-400" : foodCostPct <= 50 ? "text-amber-400" : "text-red-400"}`}>
+                  {foodCostPct.toFixed(1)}%
+                </div>
+              </div>
+            </div>
+          </>
+        );
+      })()}
 
       {available.length > 0 ? (
         <form action={handleAdd} className="card space-y-4">

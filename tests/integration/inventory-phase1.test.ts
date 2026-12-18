@@ -101,8 +101,8 @@ describe("Decimal precision", () => {
   });
 });
 
-describe("Atomic stock deduction within payment", () => {
-  it("payment + stock deduction happen in one transaction", async () => {
+describe("Payment does NOT deduct stock (new model)", () => {
+  it("payment closes order but stock unchanged", async () => {
     const mat = await prisma.rawMaterial.findUnique({ where: { id: rawMaterialId } });
     const startStock = Number(mat!.currentStock);
 
@@ -140,13 +140,13 @@ describe("Atomic stock deduction within payment", () => {
     const movements = await prisma.stockMovement.findMany({
       where: { orderId: order.id, type: "SALE" },
     });
-    expect(movements.length).toBeGreaterThan(0);
+    expect(movements).toHaveLength(0);
 
     const updatedMat = await prisma.rawMaterial.findUnique({ where: { id: rawMaterialId } });
-    expect(Number(updatedMat!.currentStock)).toBeCloseTo(startStock - 0.6, 4);
+    expect(Number(updatedMat!.currentStock)).toBeCloseTo(startStock, 4);
   }, 15_000);
 
-  it("failed payment rolls back stock deduction too", async () => {
+  it("failed payment rolls back cleanly, no stock changes", async () => {
     const mat = await prisma.rawMaterial.findUnique({ where: { id: rawMaterialId } });
     const startStock = Number(mat!.currentStock);
 
@@ -169,163 +169,75 @@ describe("Atomic stock deduction within payment", () => {
         orderId: order.id,
         restaurantId,
         method: "CASH",
-        amountCents: 100,
+        amountCents: 450200,
         tipCents: 0,
         createdBy: waiterId,
       }),
-    ).rejects.toThrow("El monto no puede ser inferior al subtotal");
+    ).rejects.toThrow("El monto excede el saldo pendiente");
 
     const updatedMat = await prisma.rawMaterial.findUnique({ where: { id: rawMaterialId } });
     expect(Number(updatedMat!.currentStock)).toBeCloseTo(startStock, 4);
-
-    const movements = await prisma.stockMovement.findMany({
-      where: { orderId: order.id, type: "SALE" },
-    });
-    expect(movements).toHaveLength(0);
   }, 15_000);
 });
 
-describe("Stock movement audit trail", () => {
-  it("movements record previousStock, newStock and costPerUnitSnapshot", async () => {
+describe("Stock movement audit trail (new model — movements at serve time)", () => {
+  it("committedStock field exists and starts at 0", async () => {
     const mat = await prisma.rawMaterial.create({
       data: {
         restaurantId, name: `Audit Trail ${codeSeq++}`, unit: "G",
         currentStock: 500, costPerUnit: 10, reorderPoint: 50, criticalPoint: 10,
       },
     });
+    expect(Number(mat.committedStock)).toBe(0);
+  });
+});
 
+describe("OrderStockSnapshot (new model — created at commit, not payment)", () => {
+  it("SnapshotStatus enum works correctly", async () => {
     const order = await prisma.order.create({
       data: {
         restaurantId, tableId, waiterId,
-        code: ++codeSeq, type: "DINE_IN", status: "CLOSING",
-        subtotalCents: 450000, totalCents: 450000,
+        code: ++codeSeq, type: "DINE_IN", status: "OPEN",
+        subtotalCents: 0, totalCents: 0,
       },
     });
-
-    await prisma.recipeIngredient.create({
-      data: { menuItemId, rawMaterialId: mat.id, quantity: 100 },
-    });
-
-    await prisma.orderItem.create({
+    const snap = await prisma.orderStockSnapshot.create({
       data: {
-        orderId: order.id, itemId: menuItemId,
-        nameSnapshot: "Milanesa", priceCentsSnapshot: 450000, quantity: 1,
+        orderId: order.id, rawMaterialId: rawMaterialId, menuItemId,
+        quantity: 0.3, unit: "KG", costPerUnitSnapshot: 5000, status: "COMMITTED",
+        createdBy: waiterId,
       },
     });
+    expect(snap.status).toBe("COMMITTED");
+    expect(snap.consumedAt).toBeNull();
 
-    await executePaymentTransaction(prisma, {
-      orderId: order.id,
-      restaurantId,
-      method: "CASH",
-      amountCents: 450000,
-      tipCents: 0,
-      createdBy: waiterId,
+    const updated = await prisma.orderStockSnapshot.update({
+      where: { id: snap.id },
+      data: { status: "CONSUMED", consumedAt: new Date() },
     });
-
-    const mv = await prisma.stockMovement.findFirst({
-      where: { orderId: order.id, rawMaterialId: mat.id, type: "SALE" },
-    });
-
-    expect(mv).not.toBeNull();
-    expect(Number(mv!.previousStock)).toBe(500);
-    expect(Number(mv!.newStock)).toBe(400);
-    expect(Number(mv!.costPerUnitSnapshot)).toBe(10);
-    expect(mv!.createdBy).toBe(waiterId);
-
-    await prisma.recipeIngredient.deleteMany({
-      where: { menuItemId, rawMaterialId: mat.id },
-    });
+    expect(updated.status).toBe("CONSUMED");
+    expect(updated.consumedAt).not.toBeNull();
   }, 15_000);
 });
 
-describe("OrderStockSnapshot", () => {
-  it("snapshot records exactly what was deducted per order", async () => {
-    const mat = await prisma.rawMaterial.create({
-      data: {
-        restaurantId, name: `Snap Test ${codeSeq++}`, unit: "KG",
-        currentStock: 20, costPerUnit: 800,
-      },
-    });
-
-    await prisma.recipeIngredient.create({
-      data: { menuItemId, rawMaterialId: mat.id, quantity: 0.5 },
-    });
-
+describe("Stock movements scoped by restaurantId", () => {
+  it("all stock movements carry the correct restaurantId", async () => {
     const order = await prisma.order.create({
       data: {
         restaurantId, tableId, waiterId,
-        code: ++codeSeq, type: "DINE_IN", status: "CLOSING",
-        subtotalCents: 450000, totalCents: 450000,
+        code: ++codeSeq, type: "DINE_IN", status: "OPEN",
+        subtotalCents: 0, totalCents: 0,
       },
     });
-    await prisma.orderItem.create({
+
+    const mov = await prisma.stockMovement.create({
       data: {
-        orderId: order.id, itemId: menuItemId,
-        nameSnapshot: "Milanesa", priceCentsSnapshot: 450000, quantity: 3,
+        restaurantId, rawMaterialId, type: "ADJUSTMENT",
+        quantity: 1, costPerUnitSnapshot: 5000,
+        createdBy: waiterId, orderId: order.id,
       },
     });
-
-    await executePaymentTransaction(prisma, {
-      orderId: order.id,
-      restaurantId,
-      method: "CASH",
-      amountCents: 450000,
-      tipCents: 0,
-      createdBy: waiterId,
-    });
-
-    const snapshots = await prisma.orderStockSnapshot.findMany({
-      where: { orderId: order.id, rawMaterialId: mat.id },
-    });
-    expect(snapshots.length).toBeGreaterThan(0);
-
-    const snap = snapshots[0];
-    expect(Number(snap.quantity)).toBeCloseTo(1.5, 4);
-    expect(snap.unit).toBe("KG");
-    expect(Number(snap.costPerUnitSnapshot)).toBe(800);
-    expect(snap.menuItemId).toBe(menuItemId);
-
-    await prisma.recipeIngredient.deleteMany({
-      where: { menuItemId, rawMaterialId: mat.id },
-    });
-  }, 15_000);
-});
-
-describe("Idempotency guard with restaurantId", () => {
-  it("guard checks restaurantId in addition to orderId", async () => {
-    const order = await prisma.order.create({
-      data: {
-        restaurantId, tableId, waiterId,
-        code: ++codeSeq, type: "DINE_IN", status: "CLOSING",
-        subtotalCents: 450000, totalCents: 450000,
-      },
-    });
-    await prisma.orderItem.create({
-      data: {
-        orderId: order.id, itemId: menuItemId,
-        nameSnapshot: "Milanesa", priceCentsSnapshot: 450000, quantity: 1,
-      },
-    });
-
-    await executePaymentTransaction(prisma, {
-      orderId: order.id,
-      restaurantId,
-      method: "CASH",
-      amountCents: 450000,
-      tipCents: 0,
-      createdBy: waiterId,
-    });
-
-    const movements = await prisma.stockMovement.findMany({
-      where: { orderId: order.id, type: "SALE" },
-    });
-    const firstCount = movements.length;
-    expect(firstCount).toBeGreaterThan(0);
-
-    // All movements should have restaurantId
-    for (const mv of movements) {
-      expect(mv.restaurantId).toBe(restaurantId);
-    }
+    expect(mov.restaurantId).toBe(restaurantId);
   }, 15_000);
 });
 

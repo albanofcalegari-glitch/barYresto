@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/db/client";
 import { assertPermission } from "@/lib/rbac";
 import { requireCurrentRestaurant } from "@/lib/tenant";
+import { writeAuditLog } from "@/lib/audit";
 import { Decimal } from "@prisma/client/runtime/library";
 
 const purchaseOrderSchema = z.object({
@@ -137,16 +138,33 @@ export async function receivePurchaseOrder(purchaseOrderId: string) {
     }
   });
 
+  await writeAuditLog({
+    action: "purchase.receive",
+    entity: "PurchaseOrder",
+    entityId: po.id,
+    restaurantId: restaurant.id,
+    userId: session.user.id,
+    diff: { itemCount: po.items.length, totalItems: po.items.map(i => ({ rawMaterialId: i.rawMaterialId, quantity: String(i.quantity) })) },
+  });
+
   revalidatePath("/admin/inventario");
 }
 
 export async function cancelPurchaseOrder(purchaseOrderId: string) {
   await assertPermission("inventory.stock");
-  const { restaurant } = await requireCurrentRestaurant();
+  const { restaurant, session } = await requireCurrentRestaurant();
 
   await prisma.purchaseOrder.updateMany({
     where: { id: purchaseOrderId, restaurantId: restaurant.id, status: "DRAFT" },
     data: { status: "CANCELED" },
+  });
+
+  await writeAuditLog({
+    action: "purchase.cancel",
+    entity: "PurchaseOrder",
+    entityId: purchaseOrderId,
+    restaurantId: restaurant.id,
+    userId: session.user.id,
   });
 
   revalidatePath("/admin/inventario");

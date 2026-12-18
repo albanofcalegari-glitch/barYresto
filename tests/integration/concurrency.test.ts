@@ -176,7 +176,7 @@ describe("Concurrent payment registration — real business logic (V-05)", () =>
     expect(payments).toBe(1);
   }, 15_000);
 
-  it("payment below subtotal is rejected atomically", async () => {
+  it("payment exceeding pending balance is rejected atomically", async () => {
     const order = await prisma.order.create({
       data: {
         restaurantId, tableId, waiterId,
@@ -190,11 +190,11 @@ describe("Concurrent payment registration — real business logic (V-05)", () =>
         orderId: order.id,
         restaurantId,
         method: "CASH",
-        amountCents: 400000,
+        amountCents: 500200,
         tipCents: 0,
         createdBy: waiterId,
       }),
-    ).rejects.toThrow("El monto no puede ser inferior al subtotal");
+    ).rejects.toThrow("El monto excede el saldo pendiente");
 
     const orderAfter = await prisma.order.findUnique({ where: { id: order.id } });
     expect(orderAfter!.status).toBe("CLOSING");
@@ -216,7 +216,7 @@ describe("Concurrent payment registration — real business logic (V-05)", () =>
       orderId: order.id,
       restaurantId,
       method: "CARD_MANUAL",
-      amountCents: 350000,
+      amountCents: 300000,
       tipCents: 50000,
       createdBy: waiterId,
     });
@@ -224,7 +224,7 @@ describe("Concurrent payment registration — real business logic (V-05)", () =>
     const closed = await prisma.order.findUnique({ where: { id: order.id } });
     expect(closed!.status).toBe("CLOSED");
     expect(closed!.tipCents).toBe(50000);
-    expect(closed!.totalCents).toBe(350000);
+    expect(closed!.totalCents).toBe(300000);
     expect(closed!.subtotalCents).toBe(300000);
 
     const payment = await prisma.payment.findFirst({ where: { orderId: order.id } });
@@ -349,7 +349,7 @@ describe("Canceled order does not deduct stock", () => {
 });
 
 describe("Unique index enforcement at DB level", () => {
-  it("DB rejects second APPROVED payment for same order (raw insert)", async () => {
+  it("DB allows multiple APPROVED payments for partial payment support", async () => {
     const order = await prisma.order.create({
       data: {
         restaurantId, tableId, waiterId,
@@ -361,25 +361,23 @@ describe("Unique index enforcement at DB level", () => {
     await prisma.payment.create({
       data: {
         restaurantId, orderId: order.id,
-        method: "CASH", amountCents: 200000,
+        method: "CASH", amountCents: 100000,
         status: "APPROVED", paidAt: new Date(), createdBy: waiterId,
       },
     });
 
-    await expect(
-      prisma.payment.create({
-        data: {
-          restaurantId, orderId: order.id,
-          method: "TRANSFER", amountCents: 200000,
-          status: "APPROVED", paidAt: new Date(), createdBy: waiterId,
-        },
-      }),
-    ).rejects.toThrow();
+    await prisma.payment.create({
+      data: {
+        restaurantId, orderId: order.id,
+        method: "TRANSFER", amountCents: 100000,
+        status: "APPROVED", paidAt: new Date(), createdBy: waiterId,
+      },
+    });
 
     const count = await prisma.payment.count({
       where: { orderId: order.id, status: "APPROVED" },
     });
-    expect(count).toBe(1);
+    expect(count).toBe(2);
   });
 
   it("PENDING + REJECTED payments are allowed alongside APPROVED", async () => {

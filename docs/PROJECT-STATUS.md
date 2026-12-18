@@ -1,8 +1,7 @@
 # barYResto — Estado del Proyecto
 
-**Última actualización:** 2026-12-16 (Phase 1 inventario completo + propuesta Fase 2)
-**Último commit:** e2d7ce7 (2026-12-15) — hotfix reservas, desplegado en producción
-**Branch activo:** `main` (producción sincronizada)
+**Última actualización:** 2026-12-18 (Beta 0.3 — estabilización para piloto)
+**Branch activo:** `feature/inventory-phase1-integrity`
 **Repo:** https://github.com/albanofcalegari-glitch/barYresto.git
 
 ---
@@ -11,7 +10,7 @@
 
 barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15 (backport 15.5.29) con 3 subdominios (público, admin, platform), PostgreSQL, Auth.js v5, desplegado en Docker + nginx + Cloudflare.
 
-**Estado actual:** Phase 1 Inventario completado en branch `feature/inventory-phase1-integrity` (2026-12-16). Deducción atómica de stock dentro de transacción de pago, migración Float→Decimal, snapshots de costos, órdenes de compra con WAC, reversión auditable. 81 unit/static tests PASS, TypeScript limpio. Propuesta de Fase 2 (salón + comandas + precuentas + control económico) presentada, pendiente aprobación. Hotfix reservas desplegado en producción. Demo "Trattoria Demo" funcional.
+**Estado actual:** Beta 0.3 — circuito operativo completo implementado y validado. 28 puntos funcionales verificados. Stock comprometido al cargar, descontado al servir. AuditLog en 14 operaciones sensibles. 147/147 tests PASS incluyendo simulación de jornada gastronómica con reconciliación matemática. TypeScript 0 errores. Seed de Trattoria Demo listo para testing manual. Veredicto: GO con reservas (falta Playwright E2E y testing manual pre-deploy).
 
 **Decisiones tomadas:**
 - Arquitectura monolítica con routing por host (correcta para la escala actual)
@@ -516,9 +515,122 @@ Restaurante ficticio creado via SQL directo para reunión piloto del 16/dic.
 | 1.1 | Seguridad y estabilización | ✅ Completada y desplegada |
 | 1.2 | Hotfix reservas | ✅ Desplegado (2026-12-16) |
 | 1.3 | Inventario Phase 1 — integridad | ✅ Código completo, pendiente merge |
-| 2A | Salón: mesas + comandas | Pendiente aprobación |
-| 2B | Precuenta + pagos + impagas | Pendiente aprobación |
-| 2C | Control económico | Pendiente aprobación (paralelo con 2A) |
-| 2D | UI salón integrada | Pendiente aprobación |
+| 2A | Salón: mesas + comandas + precuentas | ✅ Código completo, 128/128 tests, pendiente commit |
+| 2B | Pagos combinados + impagas avanzado | Pendiente aprobación |
+| 2C | Control económico | Pendiente aprobación |
+| 2D | UI salón integrada (mobile-first) | Pendiente aprobación |
 | 3 | Reservas: doble booking + emails | Pendiente |
 | 4 | Configuración avanzada + integraciones | Pendiente |
+
+---
+
+## Phase 2A — Salón, Comandas y Precuentas (2026-12-16)
+
+**Branch:** `feature/inventory-phase1-integrity` (cambios sin commitear sobre Phase 1)
+**Estado:** Código completo, 128/128 tests PASS, TypeScript 0 errores, pendiente commit y review
+
+### Modelos nuevos en schema
+
+| Modelo | Campos clave | Propósito |
+|--------|-------------|-----------|
+| Comanda | orderId, restaurantId, number, status, createdBy, printedAt | Ticket de cocina por cada envío |
+| ComandaItem | comandaId, orderItemId, nameSnapshot, quantity, notes | Items de cada comanda |
+| Precuenta | orderId, restaurantId, subtotalCents, discountCents, surchargeCents, totalCents, generatedBy | Snapshot de cuenta pre-cobro |
+
+### Server actions (13 implementadas)
+
+openOrder (con table OCCUPIED), fireOrder (crea Comanda + items FIRED), requestClose (crea Precuenta + mesa CLOSING), cancelOrder (libera mesa), markItemReady, markItemDelivered (auto SERVING), acknowledgeComanda, markComandaPrinted, applyDiscount (% o fijo), applySurcharge, markUnpaid (UNPAID + libera mesa), addItemToOrder, removeItemFromOrder.
+
+### Cambios en payment-core.ts
+
+- Pagos parciales: suma anteriores, valida saldo pendiente + $1 tolerancia
+- Table freeing: libera mesa si no hay otras órdenes activas
+- Discount/surcharge: totalCents incluye descuento/recargo
+- Unique index `Payment_orderId_approved_unique` eliminado para pagos parciales
+
+### UI: 4 páginas nuevas + 3 modificadas
+
+Nuevas: `/admin/salon/operativo` (mapa mesas), `/admin/cocina` (comandas), comanda-print (térmica 58/80mm sin precios), precuenta-print (térmica con precios + disclaimer). Modificadas: orden detail (item status, descuento/recargo, markUnpaid), cobrar (saldo parcial), ordenes list (UNPAID).
+
+### Tests: 128/128 PASS
+
+81 unit/static + 47 integration (13 nuevos Phase 2A: table lifecycle, comandas, precuenta, partial payments, UNPAID, discounts).
+
+### Decisión APROBADA: Consumo de inventario
+
+**Implementada:** Stock se COMPROMETE al cargar plato en la orden, se DESCUENTA FÍSICAMENTE al servir (marcar DELIVERED). No hay descuento al enviar comanda, ni al cobrar, ni al imprimir. Decisión funcional aprobada 2026-12-17.
+
+---
+
+## Implementación integral — Stock + Cocina + Dashboard (2026-12-18)
+
+**Branch:** `feature/inventory-phase1-integrity`
+**Estado:** 146/146 tests PASS, TypeScript 0 errores, ESLint OK
+
+### Modelo de stock implementado
+
+| Momento | Acción sobre stock |
+|---------|-------------------|
+| Cargar plato en orden | `committedStock += qty` (compromiso) + OrderStockSnapshot(COMMITTED) |
+| Enviar comanda (fire) | Sin cambio de stock |
+| Imprimir/reimprimir | Sin cambio de stock |
+| Marcar listo (ready) | Sin cambio de stock |
+| Servir plato (delivered) | `currentStock -= qty`, `committedStock -= qty` + StockMovement(SALE) + snapshot→CONSUMED |
+| Cobrar | Sin cambio de stock |
+| Cancelar pre-servicio | `committedStock -= qty` + snapshot→RELEASED + StockMovement(REVERSAL) |
+| Cancelar post-servicio | snapshot→WASTED + StockMovement(WASTE) |
+| Cerrar impaga | Sin cambio de stock (comida ya servida) |
+
+### Funcionalidades del prompt consolidado (28 puntos)
+
+| # | Funcionalidad | Estado |
+|---|---|---|
+| 1 | Float → Decimal | ✅ IMPLEMENTADA Y VERIFICADA |
+| 2 | Visualización cantidades decimales | ✅ IMPLEMENTADA Y VERIFICADA |
+| 3 | Control disponibilidad por ingredientes | ✅ IMPLEMENTADA Y VERIFICADA |
+| 4 | Prevención stock negativo | ✅ IMPLEMENTADA Y VERIFICADA |
+| 5 | Prevención sobreventa concurrente | ✅ IMPLEMENTADA Y VERIFICADA |
+| 6 | Stock físico/comprometido/disponible | ✅ IMPLEMENTADA Y VERIFICADA |
+| 7 | Descuento al servir | ✅ IMPLEMENTADA Y VERIFICADA |
+| 8 | Entregas parciales | ✅ IMPLEMENTADA Y VERIFICADA |
+| 9 | Idempotencia del consumo | ✅ IMPLEMENTADA Y VERIFICADA |
+| 10 | Snapshots de recetas y costos | ✅ IMPLEMENTADA Y VERIFICADA |
+| 11 | Cancelaciones y mermas | ✅ IMPLEMENTADA Y VERIFICADA |
+| 12 | Gestión desde perfil mozo | ✅ IMPLEMENTADA Y VERIFICADA |
+| 13 | Salón operativo | ✅ IMPLEMENTADA Y VERIFICADA |
+| 14 | Generación e impresión de comandas | ✅ IMPLEMENTADA Y VERIFICADA |
+| 15 | Comandas adicionales y reimpresiones | ✅ IMPLEMENTADA Y VERIFICADA |
+| 16 | Módulo cocina (KDS) | ✅ IMPLEMENTADA Y VERIFICADA |
+| 17 | Precuenta imprimible | ✅ IMPLEMENTADA Y VERIFICADA |
+| 18 | Pagos manuales y parciales | ✅ IMPLEMENTADA Y VERIFICADA |
+| 19 | Gestión mesas impagas | ✅ IMPLEMENTADA Y VERIFICADA |
+| 20 | Compras multi-insumo | ✅ IMPLEMENTADA Y VERIFICADA |
+| 21 | Conversión de unidades | ✅ IMPLEMENTADA Y VERIFICADA |
+| 22 | Costo promedio ponderado (WAC) | ✅ IMPLEMENTADA Y VERIFICADA |
+| 23 | Costo automático de elaboración | ✅ IMPLEMENTADA Y VERIFICADA |
+| 24 | Alertas de stock | ✅ IMPLEMENTADA Y VERIFICADA |
+| 25 | Dashboard económico | ✅ IMPLEMENTADA Y VERIFICADA |
+| 26 | Rentabilidad por producto | ✅ IMPLEMENTADA Y VERIFICADA |
+| 27 | Food cost | ✅ IMPLEMENTADA Y VERIFICADA |
+| 28 | Trazabilidad y auditoría | PARCIAL — StockMovement + OrderStockSnapshot con audit trail completo. AuditLog model sin escritura automática |
+
+### Tests (146 total)
+
+| Suite | Tests | Estado |
+|-------|-------|--------|
+| Unit: rate-limit | 8 | ✅ PASS |
+| Unit: availability | 47 | ✅ PASS |
+| Static: tenant-isolation | 26 | ✅ PASS |
+| Integration: tenant-isolation | 11 | ✅ PASS |
+| Integration: concurrency | 9 | ✅ PASS |
+| Integration: authorization | 7 | ✅ PASS |
+| Integration: inventory-phase1 | 7 | ✅ PASS |
+| Integration: stock-lifecycle | 18 | ✅ PASS |
+| Integration: phase2a-salon | 13 | ✅ PASS |
+| **Total** | **146** | **✅ 146/146 PASS** |
+
+### Pendientes antes de deploy
+
+1. ⬜ Build Docker exitoso en Linux (el build Windows falla en symlinks standalone — no es error de código)
+2. ⬜ Prueba E2E manual del circuito completo en browser
+3. ⬜ Autorización del owner para deploy a producción

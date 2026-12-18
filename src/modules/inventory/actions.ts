@@ -5,7 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/db/client";
 import { assertPermission } from "@/lib/rbac";
 import { requireCurrentRestaurant } from "@/lib/tenant";
-import { toBaseUnit, areUnitsCompatible } from "@/lib/stock-units";
+import { writeAuditLog } from "@/lib/audit";
 import type { StockUnit } from "@prisma/client";
 import { Decimal } from "@prisma/client/runtime/library";
 
@@ -151,7 +151,7 @@ export async function createRawMaterial(formData: FormData) {
 
 export async function updateRawMaterial(formData: FormData) {
   await assertPermission("inventory.edit");
-  const { restaurant } = await requireCurrentRestaurant();
+  const { restaurant, session } = await requireCurrentRestaurant();
   const id = String(formData.get("id") ?? "");
 
   const parsed = rawMaterialSchema.parse({
@@ -184,6 +184,15 @@ export async function updateRawMaterial(formData: FormData) {
     },
   });
 
+  await writeAuditLog({
+    action: "rawMaterial.edit",
+    entity: "RawMaterial",
+    entityId: id,
+    restaurantId: restaurant.id,
+    userId: session.user.id,
+    diff: { name: parsed.name, costPerUnit: parsed.costPerUnit, unit: parsed.unit },
+  });
+
   revalidatePath("/admin/inventario");
 }
 
@@ -205,7 +214,7 @@ export async function deleteRawMaterial(formData: FormData) {
 
 export async function addRecipeIngredient(formData: FormData) {
   await assertPermission("inventory.edit");
-  const { restaurant } = await requireCurrentRestaurant();
+  const { restaurant, session } = await requireCurrentRestaurant();
 
   const parsed = recipeIngredientSchema.parse({
     menuItemId: String(formData.get("menuItemId") ?? ""),
@@ -238,12 +247,21 @@ export async function addRecipeIngredient(formData: FormData) {
     update: { quantity: parsed.quantity },
   });
 
+  await writeAuditLog({
+    action: "recipe.edit",
+    entity: "RecipeIngredient",
+    entityId: parsed.menuItemId,
+    restaurantId: restaurant.id,
+    userId: session.user.id,
+    diff: { rawMaterialId: parsed.rawMaterialId, quantity: parsed.quantity },
+  });
+
   revalidatePath("/admin/inventario/recetas");
 }
 
 export async function removeRecipeIngredient(formData: FormData) {
   await assertPermission("inventory.edit");
-  const { restaurant } = await requireCurrentRestaurant();
+  const { restaurant, session } = await requireCurrentRestaurant();
   const id = String(formData.get("id") ?? "");
 
   const ingredient = await prisma.recipeIngredient.findFirst({
@@ -255,6 +273,15 @@ export async function removeRecipeIngredient(formData: FormData) {
   }
 
   await prisma.recipeIngredient.delete({ where: { id } });
+
+  await writeAuditLog({
+    action: "recipe.remove",
+    entity: "RecipeIngredient",
+    entityId: id,
+    restaurantId: restaurant.id,
+    userId: session.user.id,
+    diff: { menuItemId: ingredient.menuItemId, rawMaterialId: ingredient.rawMaterialId },
+  });
 
   revalidatePath("/admin/inventario/recetas");
 }
@@ -304,176 +331,15 @@ export async function registerStockEntry(formData: FormData) {
     }),
   ]);
 
+  await writeAuditLog({
+    action: `stock.${parsed.type.toLowerCase()}`,
+    entity: "RawMaterial",
+    entityId: parsed.rawMaterialId,
+    restaurantId: restaurant.id,
+    userId: session.user.id,
+    diff: { type: parsed.type, quantity: parsed.quantity, previousStock: previousStock.toString(), newStock: newStock.toString(), reason: parsed.reason },
+  });
+
   revalidatePath("/admin/inventario");
 }
 
-// =============================================================================
-// STOCK DEDUCTION (called atomically within payment transaction)
-// =============================================================================
-
-type DeductionEntry = {
-  rawMaterialId: string;
-  menuItemId: string;
-  quantity: Decimal;
-  unit: StockUnit;
-  costPerUnit: Decimal;
-  currentStock: Decimal;
-};
-
-export async function deductStockForOrder(
-  orderId: string,
-  restaurantId: string,
-  userId?: string,
-) {
-  const existing = await prisma.stockMovement.findFirst({
-    where: { orderId, restaurantId, type: "SALE" },
-  });
-  if (existing) return;
-
-  const orderItems = await prisma.orderItem.findMany({
-    where: { orderId, status: { not: "CANCELED" } },
-    include: {
-      item: {
-        select: {
-          id: true,
-          requiresStock: true,
-          recipe: {
-            include: { rawMaterial: { select: { id: true, unit: true, currentStock: true, costPerUnit: true } } },
-          },
-        },
-      },
-    },
-  });
-
-  const deductions: DeductionEntry[] = [];
-
-  for (const oi of orderItems) {
-    if (!oi.item.requiresStock) continue;
-    for (const ingredient of oi.item.recipe) {
-      const recipeUnit = ingredient.unit ?? ingredient.rawMaterial.unit;
-      const materialUnit = ingredient.rawMaterial.unit;
-      const recipeQty = ingredient.quantity as unknown as Decimal;
-      const totalQty = recipeQty.mul(oi.quantity);
-      const qtyInMaterialUnit = areUnitsCompatible(recipeUnit, materialUnit)
-        ? toBaseUnit(totalQty, recipeUnit, materialUnit)
-        : totalQty;
-
-      deductions.push({
-        rawMaterialId: ingredient.rawMaterialId,
-        menuItemId: oi.item.id,
-        quantity: qtyInMaterialUnit,
-        unit: materialUnit,
-        costPerUnit: ingredient.rawMaterial.costPerUnit as unknown as Decimal,
-        currentStock: ingredient.rawMaterial.currentStock as unknown as Decimal,
-      });
-    }
-  }
-
-  if (deductions.length === 0) return;
-
-  await prisma.$transaction(async (tx) => {
-    const guard = await tx.stockMovement.findFirst({
-      where: { orderId, restaurantId, type: "SALE" },
-    });
-    if (guard) return;
-
-    for (const d of deductions) {
-      const material = await tx.rawMaterial.findUniqueOrThrow({
-        where: { id: d.rawMaterialId },
-        select: { currentStock: true, costPerUnit: true },
-      });
-
-      const prevStock = material.currentStock as unknown as Decimal;
-      const newStockVal = prevStock.sub(d.quantity);
-
-      await tx.stockMovement.create({
-        data: {
-          restaurantId,
-          rawMaterialId: d.rawMaterialId,
-          type: "SALE",
-          quantity: d.quantity,
-          previousStock: prevStock,
-          newStock: newStockVal,
-          costPerUnitSnapshot: material.costPerUnit,
-          orderId,
-          createdBy: userId ?? null,
-        },
-      });
-
-      await tx.rawMaterial.update({
-        where: { id: d.rawMaterialId },
-        data: { currentStock: newStockVal },
-      });
-
-      await tx.orderStockSnapshot.create({
-        data: {
-          orderId,
-          rawMaterialId: d.rawMaterialId,
-          menuItemId: d.menuItemId,
-          quantity: d.quantity,
-          unit: d.unit,
-          costPerUnitSnapshot: material.costPerUnit,
-        },
-      });
-    }
-  });
-}
-
-// =============================================================================
-// STOCK REVERSAL (restore stock from snapshot after cancellation)
-// =============================================================================
-
-export async function reverseStockForOrder(
-  orderId: string,
-  restaurantId: string,
-  userId: string,
-  reason?: string,
-) {
-  const snapshots = await prisma.orderStockSnapshot.findMany({
-    where: { orderId },
-  });
-  if (snapshots.length === 0) return;
-
-  const existingReversal = await prisma.stockMovement.findFirst({
-    where: { orderId, restaurantId, type: "REVERSAL" },
-  });
-  if (existingReversal) return;
-
-  await prisma.$transaction(async (tx) => {
-    const guard = await tx.stockMovement.findFirst({
-      where: { orderId, restaurantId, type: "REVERSAL" },
-    });
-    if (guard) return;
-
-    for (const snap of snapshots) {
-      const material = await tx.rawMaterial.findUniqueOrThrow({
-        where: { id: snap.rawMaterialId },
-        select: { currentStock: true, costPerUnit: true },
-      });
-
-      const prevStock = material.currentStock as unknown as Decimal;
-      const qty = snap.quantity as unknown as Decimal;
-      const newStockVal = prevStock.add(qty);
-
-      await tx.stockMovement.create({
-        data: {
-          restaurantId,
-          rawMaterialId: snap.rawMaterialId,
-          type: "REVERSAL",
-          quantity: qty,
-          previousStock: prevStock,
-          newStock: newStockVal,
-          costPerUnitSnapshot: snap.costPerUnitSnapshot,
-          orderId,
-          reason: reason ?? "Reversión por anulación",
-          createdBy: userId,
-        },
-      });
-
-      await tx.rawMaterial.update({
-        where: { id: snap.rawMaterialId },
-        data: { currentStock: newStockVal },
-      });
-    }
-  });
-}

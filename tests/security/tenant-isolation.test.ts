@@ -46,10 +46,10 @@ describe("Tenant isolation — orders", () => {
     expect(coreCode).toContain('Orden no en estado de cierre');
   });
 
-  it("payment validates amount >= subtotal in core transaction", () => {
+  it("payment validates amount does not exceed pending balance in core transaction", () => {
     const coreCode = readAction("orders/payment-core.ts");
-    expect(coreCode).toContain('amountCents < order.subtotalCents');
-    expect(coreCode).toContain('inferior al subtotal');
+    expect(coreCode).toContain('amountCents > remaining');
+    expect(coreCode).toContain('excede el saldo pendiente');
   });
 
   it("registerPayment blocks MP methods for pilot", () => {
@@ -80,11 +80,10 @@ describe("Tenant isolation — inventory", () => {
     expect(block).toContain('Proveedor no encontrado');
   });
 
-  it("deductStockForOrder is idempotent (V-03/V-04)", () => {
-    const block = code.slice(code.indexOf("async function deductStockForOrder"));
-    expect(block).toContain("findFirst");
-    expect(block).toContain('type: "SALE"');
-    expect(block).toContain("if (existing) return");
+  it("committedStock field exists on RawMaterial (stock commitment model)", () => {
+    const schemaCode = readFileSync(join(__dirname, "../../prisma/schema.prisma"), "utf-8");
+    expect(schemaCode).toContain("committedStock");
+    expect(schemaCode).toContain("SnapshotStatus");
   });
 });
 
