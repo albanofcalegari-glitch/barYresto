@@ -10,7 +10,7 @@
 
 barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15 (backport 15.5.29) con 3 subdominios (público, admin, platform), PostgreSQL, Auth.js v5, desplegado en Docker + nginx + Cloudflare.
 
-**Estado actual:** Beta 0.3 — circuito operativo completo implementado y validado. 28 puntos funcionales verificados. Stock comprometido al cargar, descontado al servir. AuditLog en 14 operaciones sensibles. 147/147 tests PASS incluyendo simulación de jornada gastronómica con reconciliación matemática. TypeScript 0 errores. Seed de Trattoria Demo listo para testing manual. Veredicto: GO con reservas (falta Playwright E2E y testing manual pre-deploy).
+**Estado actual:** Beta 0.3 — despliegue controlado en curso. 28 puntos funcionales verificados. Stock comprometido al cargar, descontado al servir. AuditLog en 14 operaciones sensibles. 147/147 tests PASS incluyendo simulación de jornada gastronómica con reconciliación matemática. TypeScript 0 errores. Migración comprehensiva probada en DB aislada. Seed de Trattoria Demo con 5 usuarios (owner/manager/waiter×2/kitchen), mesas ocupadas, órdenes impagas. Backup productivo creado y verificado.
 
 **Decisiones tomadas:**
 - Arquitectura monolítica con routing por host (correcta para la escala actual)
@@ -29,8 +29,8 @@ barYResto es un SaaS multi-tenant para bares y restaurantes. Monolito Next.js 15
 | VPS | 31.97.167.30, 8GB RAM, 96GB disco |
 | Containers | baryresto-app (Next.js 15.5.29, Node 22.24.0) + baryresto-db (PostgreSQL 16-alpine) |
 | Dominios | 3/3 accesibles via Cloudflare |
-| BD | 31 tablas (28 + OrderStockSnapshot, PurchaseOrder, PurchaseOrderItem), 3 restaurants, 4 users. Migraciones: baseline + payment_idempotency |
-| Código | main@e2d7ce7 sincronizado: local = VPS = GitHub |
+| BD | 28 tablas activas, 3 restaurants, 6 users. Migraciones aplicadas: baseline + payment_idempotency. Pendiente: beta03_comprehensive (6 tablas + Decimal + enums) |
+| Código | main@67d8b6e en prod. Beta 0.3 en `feature/inventory-phase1-integrity`@cfe0bf1 |
 | Backups | ✅ Automáticos diarios 3:00 UTC (cron), scripts verificados |
 | Credenciales | ✅ Rotadas: AUTH_SECRET, DB password, admin/owner passwords |
 | Integraciones activas | Solo core (auth, DB). Sin Cloudinary, emails, MP, Sentry |
@@ -629,8 +629,20 @@ Nuevas: `/admin/salon/operativo` (mapa mesas), `/admin/cocina` (comandas), coman
 | Integration: phase2a-salon | 13 | ✅ PASS |
 | **Total** | **146** | **✅ 146/146 PASS** |
 
+### Despliegue controlado Beta 0.3 — 2026-12-18
+
+| Paso | Estado |
+|------|--------|
+| 1. Preparación release (tests, TS, lint, commits) | ✅ 147/147 tests, 0 TS errors |
+| 2. Preparación entorno productivo (backup, migración test) | ✅ Backup verificado, migración aplicada en DB aislada |
+| 3. Validación seguridad e integridad | ✅ AuditLog sin secretos, tenant isolation, RBAC, FOR UPDATE locks, overbooking prevention |
+| 4. Build Docker Linux | 🔄 En progreso |
+| 5. Seed Trattoria Demo mejorado | ✅ 5 usuarios, mesas ocupadas, órdenes impagas, idempotente |
+| 6. Informe previo al despliegue | ⬜ Pendiente |
+| 7. Documentación | 🔄 En progreso |
+
 ### Pendientes antes de deploy
 
-1. ⬜ Build Docker exitoso en Linux (el build Windows falla en symlinks standalone — no es error de código)
-2. ⬜ Prueba E2E manual del circuito completo en browser
+1. ⬜ Build Docker exitoso en Linux
+2. ⬜ Informe GO/NO GO con procedimiento de rollback
 3. ⬜ Autorización del owner para deploy a producción

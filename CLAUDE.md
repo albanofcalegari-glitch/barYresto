@@ -114,10 +114,12 @@
 ## Trattoria Demo (testing piloto)
 - Seed: `npx tsx prisma/seed-trattoria.ts`
 - Slug: `trattoria-demo`
-- Credenciales: owner/mozo1/mozo2/cocina @trattoria.test / demo123
-- 10 mesas (7 salón + 3 barra), 16 platos, 17 materias primas, 3 proveedores
+- Credenciales: owner/encargado/mozo1/mozo2/cocina @trattoria.test / demo123
+- 10 mesas (7 salón + 3 barra), 3 ocupadas con órdenes activas
+- 16 platos, 17 materias primas, 3 proveedores
 - Stock variado: suficiente/crítico/agotado
-- Historial: ~41 órdenes, 3 compras, 1 merma
+- Historial: ~41 cerradas + 2 impagas + 3 activas, 3 compras, 1 merma
+- Idempotente: re-ejecutar no duplica órdenes
 
 ## Seguridad (Fase 1 aplicada)
 - Rate limiting: `src/lib/rate-limit.ts` — in-memory Map, aplicado en login/registro/reservas/upload

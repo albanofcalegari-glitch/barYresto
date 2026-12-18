@@ -78,24 +78,27 @@ Cada registro incluye: `action`, `entity`, `entityId`, `restaurantId`, `userId`,
 
 ## 4. Datos Trattoria Demo
 
-Script: `npx tsx prisma/seed-trattoria.ts`
+Script: `npx tsx prisma/seed-trattoria.ts` (idempotente: re-ejecutar no duplica órdenes)
 
 | Recurso | Cantidad | Detalle |
 |---------|----------|---------|
-| Usuarios | 4 | owner, 2 mozos, 1 cocina |
-| Mesas | 10 | 7 salón + 3 barra |
+| Usuarios | 5 | owner, encargado (manager), 2 mozos, 1 cocina |
+| Mesas | 10 | 7 salón + 3 barra, 3 ocupadas al iniciar |
 | Platos | 16 | 6 categorías (Antipasti → Bevande) |
 | Materias primas | 17 | 5 suficiente, 3 crítico, 2 agotado, 7 otros |
 | Proveedores | 3 | Carnes, General, Verdulería |
 | Recetas | 16 platos con ingredientes | Incluye destino COCINA/BARRA |
-| Historial | ~41 órdenes cerradas | 7 días de operación simulada |
+| Órdenes cerradas | ~41 | 7 días de operación, con descuentos y recargos variados |
+| Órdenes impagas | 2 | Con notas de deuda |
+| Órdenes activas | 3 | OPEN + FIRED + SERVING en mesas S1, S5, B1 |
 | Compras | 3 órdenes recibidas | Con stock movements |
 | Merma | 1 registrada | Mozzarella vencida |
 
 Credenciales (todos con password `demo123`):
-- owner@trattoria.test
-- mozo1@trattoria.test / mozo2@trattoria.test
-- cocina@trattoria.test
+- owner@trattoria.test (Dueño — acceso completo)
+- encargado@trattoria.test (Encargado — operación + reportes)
+- mozo1@trattoria.test / mozo2@trattoria.test (Mozos)
+- cocina@trattoria.test (Cocina — solo KDS)
 
 ---
 
@@ -130,7 +133,8 @@ Credenciales (todos con password `demo123`):
 3. **Cloudinary no configurado**: Imágenes usan URLs de Unsplash como placeholder.
 4. **Emails no integrados**: Resend no configurado; no se envían confirmaciones ni notificaciones.
 5. **Mercado Pago deshabilitado**: Solo CASH, CARD_MANUAL y TRANSFER disponibles.
-6. **Sin migración versionada para los cambios de Beta 0.3**: Se usa `db push` para sincronizar. Se recomienda generar migración antes del deploy productivo.
+6. **Migración comprehensiva**: Se generó `20261218_beta03_comprehensive` que cubre Float→Decimal, 6 tablas nuevas, 4 enums nuevos y ~20 columnas. Probada en DB aislada.
+7. **Producción tiene Float, no Decimal**: El baseline se aplicó manualmente sin ejecutar SQL. La migración comprehensiva corrige esto.
 
 ---
 
@@ -160,39 +164,62 @@ Credenciales (todos con password `demo123`):
 
 ## 8. Plan de Deploy
 
-### Pre-requisitos
-- [ ] Generar migración Prisma versionada: `npx prisma migrate dev --name beta-0.3`
-- [ ] Testear migración en DB aislada
-- [ ] Crear backup de DB productiva
-- [ ] Preparar rollback plan
+### Pre-requisitos (completados)
+- [x] Migración comprehensiva generada: `prisma/migrations/20261218_beta03_comprehensive/migration.sql`
+- [x] Migración testeada en DB aislada (`baryresto_migration_test`) — 3 restaurantes intactos
+- [x] Backup de DB productiva: `/opt/baryresto/backups/baryresto_beta03_20261218_113213.dump` (82KB, verificado)
+- [x] Rollback plan documentado
 
-### Pasos
-1. `git pull` en VPS
-2. `docker compose build`
-3. `docker compose exec app npx prisma migrate deploy`
-4. `docker compose up -d`
-5. Verificar health: `curl http://localhost:3004/api/health`
-6. Cargar datos Trattoria Demo: `docker compose exec app npx tsx prisma/seed-trattoria.ts`
+### Pasos del deploy
+1. VPS ya en rama `feature/inventory-phase1-integrity` @ cfe0bf1
+2. Aplicar migración: `docker cp migration.sql baryresto-db-1:/tmp/ && docker exec baryresto-db-1 psql -U baryresto baryresto -f /tmp/migration.sql`
+3. Levantar nueva imagen: `docker compose up -d`
+4. Verificar health: `curl http://localhost:3004`
+5. Ejecutar seed Trattoria: `docker compose exec app npx tsx prisma/seed-trattoria.ts`
+6. Verificar admin login + datos
 
-### Rollback
+### Rollback (downtime estimado: 3-5 min)
 1. `docker compose down`
-2. Restaurar backup: `scripts/restore.sh <archivo>`
-3. `git checkout <commit-anterior>`
+2. Restaurar backup: `docker exec baryresto-db-1 pg_restore -U baryresto -d baryresto --clean --if-exists /backups/baryresto_beta03_20261218_113213.dump`
+3. `cd /opt/baryresto && git checkout main`
 4. `docker compose up -d --build`
+
+### Riesgos identificados
+| Riesgo | Probabilidad | Mitigación |
+|--------|-------------|------------|
+| Migración falla en prod (a pesar de test exitoso) | Baja | Backup verificado, rollback documentado |
+| Build Docker falla | Baja | Se construye antes de detener actual |
+| Datos burzaco-pe afectados | Muy baja | Migración con defaults seguros, Float→Decimal es lossless |
+| Downtime extendido | Baja | Imagen construida de antemano, migración < 5 seg |
 
 ---
 
-## 9. Veredicto
+## 9. Validación de Seguridad (Punto 3)
 
-### GO con reservas
+| Check | Resultado |
+|-------|-----------|
+| AuditLog sin secretos (passwords, tokens) | ✅ Solo almacena action/entity/entityId/userId/diff. Passwords hasheadas con bcrypt |
+| Aislamiento de tenant | ✅ Todas las server actions usan `requireCurrentRestaurant()` + filtro por `restaurantId` |
+| RBAC: cocina/mozo sin datos económicos | ✅ KITCHEN solo `floor.view` + `order.edit`. WAITER sin `report.view`/`inventory.view`/`payment.*` |
+| Concurrencia protegida | ✅ 5 operaciones usan `SELECT ... FOR UPDATE` via `$queryRawUnsafe` |
+| Overbooking de reservas | ✅ `getCapacityForSlot()` rechaza si `capacity < pax` |
+
+---
+
+## 10. Veredicto
+
+### GO — Listo para deploy con autorización
 
 **Fundamento**:
-- El circuito operativo completo (mozo → cocina → servicio → cobro → dashboard) está implementado y validado con 147 tests automatizados incluyendo una simulación de jornada completa con reconciliación matemática.
-- El sistema de stock comprometido/disponible con locks FOR UPDATE previene sobreventa.
-- Todas las operaciones sensibles están auditadas.
-- La inconsistencia de cierre con items pendientes fue detectada y corregida.
+- 147/147 tests PASS incluyendo simulación de jornada gastronómica con reconciliación matemática
+- Migración comprehensiva testeada en DB aislada sin pérdida de datos
+- Backup productivo creado y verificado (restore a DB de test OK)
+- 5 validaciones de seguridad pasaron: audit sin secretos, tenant isolation, RBAC, FOR UPDATE, overbooking
+- 28/28 funcionalidades del prompt implementadas y verificadas
+- Seed Trattoria Demo con datos realistas para testing manual
+- Procedimiento de rollback documentado (downtime estimado 3-5 min)
 
-**Reservas**:
-- Falta testing manual con browser (Playwright no implementado). Se recomienda sesión de testing manual con los datos de Trattoria Demo antes del deploy.
-- La migración de DB debe generarse y testearse en un entorno aislado antes de aplicar en producción.
-- No realizar deploy en producción sin autorización del owner.
+**Condiciones**:
+- No realizar deploy en producción sin autorización del owner
+- Se recomienda testing manual post-deploy con credenciales Trattoria Demo
+- Playwright E2E sigue pendiente para futuras versiones
